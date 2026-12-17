@@ -27,4 +27,6 @@ Never accept an Eitaa user ID from an untrusted client as proof of identity. Res
 
 ## Migration status
 
-This is a reviewed schema file committed to the repository. It has **not** been run against a live PostgreSQL instance, and no database has been provisioned or connected yet. The application does not use these tables until a database adapter, migration runner, and transactional service layer are implemented.
+This is a reviewed schema file committed to the repository. It has **not** been run against a live PostgreSQL instance, and no database has been provisioned or connected yet. The repository now contains `groups-repository.js`, which implements atomic group creation plus the initial owner membership, and `groups-repository.test.js`, which tests transaction success, rollback, and validation using a mocked client. This is not a live PostgreSQL integration test.
+
+The application does not use these tables until a PostgreSQL pool, migration runner, verified-session integration, and HTTP/service authorization layer are configured.
