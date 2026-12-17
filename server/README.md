@@ -27,5 +27,6 @@ The verifier follows the HMAC-SHA256 process shown in Eitaa's published initData
 - Do not trust user identifiers supplied separately by browser JavaScript.
 - Never log or expose the full initData string.
 - Never put bot tokens, signing secrets, private keys, or database credentials in this public repository.
-- Realtime audio, group persistence, invitation authorization, and session management are not implemented yet.
+- The initial PostgreSQL schema is documented in `DATABASE.md` and `migrations/001_initial_schema.sql`; it has not been applied to a live database.
+- The application does not yet connect to PostgreSQL. Group persistence, invitation authorization, persistent sessions, and realtime audio are not implemented.
 - Configure `ALLOWED_ORIGINS` to the exact production frontend origin when deploying.
