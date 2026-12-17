@@ -1,0 +1,14 @@
+{
+  "name": "bisim-eitaa-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Backend foundation for the Bisim Eitaa mini app",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js"
+  }
+}
