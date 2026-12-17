@@ -99,7 +99,7 @@ const server = http.createServer(async (request, response) => {
     });
   }
 
-  if (request.method !== "GET" && request.method !== "POST") {
+  if (request.url === "/health" || request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa") {\n    return sendJson(response, 405, { ok: false, error: "method_not_allowed" });\n  }\n\n  if (request.method !== "GET" && request.method !== "POST") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
   }
   return sendJson(response, 404, { ok: false, error: "not_found" });
