@@ -24,6 +24,7 @@ Run `npm run migrate` only after setting a valid private `DATABASE_URL`. Migrati
 - `POST /api/v1/auth/eitaa`: verifies signed Eitaa `initData`; when PostgreSQL is available, creates a seven-day session and returns its bearer token once.
 - `GET /api/v1/me`: returns the identity associated with a valid, unexpired session.
 - `POST /api/v1/auth/logout`: revokes the presented session.
+- `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Requires a valid bearer session; accepts only `name`, `category`, and `visibility`. Returns 409 when that account has already created a group. The owner membership and group row are committed in one database transaction.
 
 For authenticated endpoints, send `Authorization: Bearer <session-token>`. The browser must treat the token as sensitive and must never log it or place it in a URL.
 
@@ -42,7 +43,8 @@ The verifier follows the HMAC-SHA256 process shown in Eitaa's published initData
 - Never log or expose the full initData string or bearer session token.
 - Never put bot tokens, signing secrets, private keys, or database credentials in this public repository.
 - Apply migrations `001_initial_schema.sql` and `002_user_sessions.sql` with `npm run migrate` after provisioning PostgreSQL.
-- `groups-repository.js` contains transactional group creation with mocked-client unit tests. It is not wired to an HTTP route.
+- Group creation is wired to `POST /api/v1/groups`. The account identity is loaded from the verified server-side session; caller-supplied user IDs are not accepted. The database unique constraint remains the concurrency-safe enforcement of the one-group-per-account rule.
+- Group creation HTTP tests currently verify the authentication boundary and database-unavailable behavior. Repository transaction tests use a mocked PostgreSQL client; a live PostgreSQL integration test is still pending.
 - The PostgreSQL pool, migration runner, and session repository are implemented, but no live database has been provisioned or connected yet.
 - Group authorization, invitation flow, and realtime audio are not implemented.
 - Configure `ALLOWED_ORIGINS` to the exact production frontend origin when deploying.
