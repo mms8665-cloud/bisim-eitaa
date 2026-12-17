@@ -104,21 +104,19 @@ test("GET /api/v1/status reports unfinished capabilities honestly", async () => 
     stage: "authentication-foundation",
     authentication: "configured",
     database: "not_configured",
+    sessions: "waiting_for_database",
     realtimeAudio: "not_implemented"
   });
 });
 
-test("valid signed Eitaa initData authenticates and returns minimal user data", async () => {
+test("valid signed Eitaa initData is not issued a session until PostgreSQL is configured", async () => {
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ initData: createSignedInitData() })
   });
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.ok, true);
-  assert.equal(body.authenticated, true);
-  assert.deepEqual(body.user, { id: "123456", firstName: "Test", username: "test_user" });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
 });
 
 test("tampered Eitaa initData is rejected", async () => {
@@ -163,6 +161,23 @@ test("duplicate initData parameters are rejected", async () => {
   });
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { ok: false, error: "duplicate_parameter" });
+});
+
+test("session profile endpoint stays unavailable until the database is configured", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/me`, {
+    headers: { Authorization: `Bearer ${"A".repeat(43)}` }
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
+});
+
+test("logout endpoint stays unavailable until the database is configured", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${"A".repeat(43)}` }
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
 });
 
 test("unknown paths return 404", async () => {
