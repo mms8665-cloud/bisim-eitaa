@@ -13,6 +13,12 @@ The migration defines:
 
 The unique constraint on `groups.created_by` preserves the initial rule that one Eitaa account may create only one group, including after that group is soft-deleted. A deleted group can later be purged according to a retention policy, but its creator record must be retained if this one-group-ever rule is still required.
 
+## Connection layer
+
+`database.js` creates a bounded `pg` Pool only when `DATABASE_URL` is present. It defaults to TLS with certificate verification enabled, supports explicitly disabling TLS for trusted local development, and applies connection/idle timeouts. The `/health/ready` endpoint performs a minimal `SELECT 1`; `/health` remains a process-only liveness check.
+
+No production database URL or credentials belong in Git. Configure `DATABASE_URL` and, if needed, `DATABASE_SSL` in the hosting provider's private environment settings.
+
 ## Rules that the service must enforce transactionally
 
 A relational CHECK constraint cannot safely count rows in another table. Before enabling group APIs, implement these checks inside database transactions (and consider row-level locking):
@@ -27,6 +33,6 @@ Never accept an Eitaa user ID from an untrusted client as proof of identity. Res
 
 ## Migration status
 
-This is a reviewed schema file committed to the repository. It has **not** been run against a live PostgreSQL instance, and no database has been provisioned or connected yet. The repository now contains `groups-repository.js`, which implements atomic group creation plus the initial owner membership, and `groups-repository.test.js`, which tests transaction success, rollback, and validation using a mocked client. This is not a live PostgreSQL integration test.
+The schema has **not** been run against a live PostgreSQL instance, and no database has been provisioned yet. `groups-repository.js` implements atomic group creation plus the initial owner membership, and its unit tests use a mocked client; these are not live PostgreSQL integration tests.
 
-The application does not use these tables until a PostgreSQL pool, migration runner, verified-session integration, and HTTP/service authorization layer are configured.
+The application does not use these tables until a migration runner, verified-session integration, and HTTP/service authorization layer are configured. The pool connection layer alone does not mean the database is provisioned or the schema has been applied.
