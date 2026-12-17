@@ -15,6 +15,18 @@ The session migration defines `user_sessions`. It stores a SHA-256 hash of each 
 
 The unique constraint on `groups.created_by` preserves the initial rule that one Eitaa account may create only one group, including after that group is soft-deleted. A deleted group can later be purged according to a retention policy, but its creator record must be retained if this one-group-ever rule is still required.
 
+## Migration runner
+
+Run `npm run migrate` after setting `DATABASE_URL` in the private environment. The runner:
+- acquires a PostgreSQL advisory lock to prevent concurrent migration runs;
+- creates `schema_migrations` if needed;
+- applies numbered SQL files in lexical order;
+- records each successful migration in the same transaction as its schema changes;
+- skips migrations already recorded;
+- rolls back a failed migration and releases the lock.
+
+Do not run migrations against a production database until its backup/restore procedure is understood. The migration runner has unit tests with a mocked client; it has not yet been tested against a provisioned live PostgreSQL server.
+
 ## Connection and session layer
 
 `database.js` creates a bounded `pg` Pool only when `DATABASE_URL` is present. It defaults to TLS with certificate verification enabled, supports explicitly disabling TLS for trusted local development, and applies connection/idle timeouts. The `/health/ready` endpoint performs a minimal `SELECT 1`; `/health` remains a process-only liveness check.
@@ -37,6 +49,6 @@ Never accept an Eitaa user ID from an untrusted client as proof of identity. Res
 
 ## Migration status
 
-Neither migration has been run against a live PostgreSQL instance, and no database has been provisioned yet. The session repository has mocked-client unit tests; these are not live PostgreSQL integration tests.
+Neither migration has been run against a live PostgreSQL instance, and no database has been provisioned yet. The session and migration runner have mocked-client unit tests; these are not live PostgreSQL integration tests.
 
-`groups-repository.js` implements atomic group creation plus the initial owner membership, and its unit tests also use a mocked client. The application does not yet have a migration runner or group HTTP/service authorization layer. Do not expose group creation until both are implemented and verified.
+`groups-repository.js` implements atomic group creation plus the initial owner membership, and its unit tests also use a mocked client. The application does not yet have a group HTTP/service authorization layer. Do not expose group creation until session-backed authorization is implemented and verified.
