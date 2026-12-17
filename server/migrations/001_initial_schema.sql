@@ -2,7 +2,6 @@
 -- Apply with a migration runner or psql to a newly provisioned database.
 -- This file is a schema definition; it has not been executed against a live database.
 
-BEGIN;
 
 CREATE TABLE IF NOT EXISTS users (
   eitaa_user_id TEXT PRIMARY KEY,
@@ -79,4 +78,3 @@ CREATE TABLE IF NOT EXISTS group_audit_log (
 CREATE INDEX IF NOT EXISTS group_audit_log_group_created_idx
   ON group_audit_log (group_id, created_at DESC);
 
-COMMIT;
