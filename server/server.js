@@ -1,6 +1,7 @@
 import http from "node:http";
 import { validateEitaaInitData } from "./auth.js";
 import { checkDatabase, createDatabasePool } from "./database.js";
+import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -38,7 +39,7 @@ const server = http.createServer(async (request, response) => {
     response.setHeader("Access-Control-Allow-Origin", origin);
     response.setHeader("Vary", "Origin");
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   }
 
   if (request.method === "OPTIONS") {
@@ -79,6 +80,7 @@ const server = http.createServer(async (request, response) => {
       stage: "authentication-foundation",
       authentication: EITAA_APP_TOKEN ? "configured" : "not_configured",
       database: databasePool ? "configured" : "not_configured",
+      sessions: databasePool ? "available" : "waiting_for_database",
       realtimeAudio: "not_implemented"
     });
   }
@@ -100,13 +102,54 @@ const server = http.createServer(async (request, response) => {
     if (!result.valid) {
       return sendJson(response, 401, { ok: false, error: result.error });
     }
-    return sendJson(response, 200, {
-      ok: true, authenticated: true, user: result.user, authDate: result.authDate
-    });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+    try {
+      const session = await createSessionInDatabase(databasePool, result.user);
+      return sendJson(response, 200, {
+        ok: true,
+        authenticated: true,
+        user: result.user,
+        session: { token: session.token, expiresAt: session.expiresAt, expiresIn: session.expiresIn }
+      });
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_creation_failed" });
+    }
+  }
+
+  if (request.url === "/api/v1/me" && request.method === "GET") {
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    try {
+      const user = await findSessionUser(databasePool, token);
+      if (!user) return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+      return sendJson(response, 200, { ok: true, user });
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+  }
+
+  if (request.url === "/api/v1/auth/logout" && request.method === "POST") {
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    try {
+      await revokeSession(databasePool, token);
+      return sendJson(response, 200, { ok: true, loggedOut: true });
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_logout_failed" });
+    }
   }
 
   if (request.url === "/health" || request.url === "/health/ready" ||
-      request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa") {
+      request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa" ||
+      request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
   }
   if (request.method !== "GET" && request.method !== "POST") {
