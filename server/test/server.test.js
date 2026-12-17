@@ -72,10 +72,67 @@ test("GET /api/v1/status reports unfinished capabilities honestly", async () => 
     ok: true,
     service: "bisim-eitaa",
     apiVersion: 1,
-    stage: "foundation",
-    authentication: "not_configured",
+    stage: "authentication-foundation",
+    authentication: "configured",
     realtimeAudio: "not_implemented"
   });
+});
+
+test("valid signed Eitaa initData authenticates and returns minimal user data", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: createSignedInitData() })
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.authenticated, true);
+  assert.deepEqual(body.user, { id: "123456", firstName: "Test", username: "test_user" });
+});
+
+test("tampered Eitaa initData is rejected", async () => {
+  const fields = new URLSearchParams(createSignedInitData());
+  fields.set("user", JSON.stringify({ id: 999, first_name: "Forged" }));
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: fields.toString() })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "invalid_signature" });
+});
+
+test("expired Eitaa initData is rejected", async () => {
+  const oldDate = String(Math.floor(Date.now() / 1000) - 7200);
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: createSignedInitData({ auth_date: oldDate }) })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "init_data_expired" });
+});
+
+test("malformed JSON is rejected by the auth endpoint", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{"
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { ok: false, error: "invalid_json" });
+});
+
+test("duplicate initData parameters are rejected", async () => {
+  const valid = createSignedInitData();
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: valid + "&user=%7B%22id%22%3A999%7D" })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "duplicate_parameter" });
 });
 
 test("unknown paths return 404", async () => {
