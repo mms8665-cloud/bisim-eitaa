@@ -1,6 +1,8 @@
 import http from "node:http";
+import { validateEitaaInitData } from "./auth.js";
 
 const PORT = Number(process.env.PORT || 3000);
+const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
 const ALLOWED_ORIGINS = new Set(
   (process.env.ALLOWED_ORIGINS || "https://mms8665-cloud.github.io")
     .split(",")
@@ -18,13 +20,28 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
-const server = http.createServer((request, response) => {
+async function readJson(request, maxBytes = 16 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBytes) throw new Error("body_too_large");
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new Error("invalid_json");
+  }
+}
+
+const server = http.createServer(async (request, response) => {
   const origin = request.headers.origin;
 
   if (origin && ALLOWED_ORIGINS.has(origin)) {
     response.setHeader("Access-Control-Allow-Origin", origin);
     response.setHeader("Vary", "Origin");
-    response.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+    response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     response.setHeader("Access-Control-Allow-Headers", "Content-Type");
   }
 
@@ -36,11 +53,7 @@ const server = http.createServer((request, response) => {
     return response.end();
   }
 
-  if (request.method !== "GET") {
-    return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
-  }
-
-  if (request.url === "/health") {
+  if (request.url === "/health" && request.method === "GET") {
     return sendJson(response, 200, {
       ok: true,
       service: "bisim-eitaa-server",
@@ -48,17 +61,47 @@ const server = http.createServer((request, response) => {
     });
   }
 
-  if (request.url === "/api/v1/status") {
+  if (request.url === "/api/v1/status" && request.method === "GET") {
     return sendJson(response, 200, {
       ok: true,
       service: "bisim-eitaa",
       apiVersion: 1,
-      stage: "foundation",
-      authentication: "not_configured",
+      stage: "authentication-foundation",
+      authentication: EITAA_APP_TOKEN ? "configured" : "not_configured",
       realtimeAudio: "not_implemented"
     });
   }
 
+  if (request.url === "/api/v1/auth/eitaa" && request.method === "POST") {
+    if (!EITAA_APP_TOKEN) {
+      return sendJson(response, 503, { ok: false, error: "auth_not_configured" });
+    }
+    let body;
+    try {
+      body = await readJson(request);
+    } catch (error) {
+      const tooLarge = error.message === "body_too_large";
+      return sendJson(response, tooLarge ? 413 : 400, {
+        ok: false,
+        error: tooLarge ? "body_too_large" : "invalid_json"
+      });
+    }
+
+    const result = validateEitaaInitData(body?.initData, EITAA_APP_TOKEN);
+    if (!result.valid) {
+      return sendJson(response, 401, { ok: false, error: result.error });
+    }
+    return sendJson(response, 200, {
+      ok: true,
+      authenticated: true,
+      user: result.user,
+      authDate: result.authDate
+    });
+  }
+
+  if (request.method !== "GET" && request.method !== "POST") {
+    return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+  }
   return sendJson(response, 404, { ok: false, error: "not_found" });
 });
 
