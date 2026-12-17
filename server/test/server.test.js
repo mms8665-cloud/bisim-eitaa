@@ -184,3 +184,47 @@ test("unapproved origin is rejected for preflight", async () => {
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { ok: false, error: "origin_not_allowed" });
 });
+
+test("future-dated Eitaa initData is rejected", async () => {
+  const futureDate = String(Math.floor(Date.now() / 1000) + 300);
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: createSignedInitData({ auth_date: futureDate }) })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "auth_date_in_future" });
+});
+
+test("malformed user JSON is rejected even when the payload is correctly signed", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: createSignedInitData({ user: "{not-json" }) })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "invalid_user_data" });
+});
+
+test("oversized request bodies are rejected", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: "x".repeat(20_000) })
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { ok: false, error: "body_too_large" });
+});
+
+test("allowed CORS preflight requests receive the expected methods", async () => {
+  const response = await fetch(`${baseUrl}/health`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://mms8665-cloud.github.io",
+      "Access-Control-Request-Method": "POST"
+    }
+  });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://mms8665-cloud.github.io");
+  assert.equal(response.headers.get("access-control-allow-methods"), "GET, POST, OPTIONS");
+});
