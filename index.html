@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
+  <script src="https://developer.eitaa.com/eitaa-web-app.js"></script>
   <title>بیسیم ایتا</title>
   <style>
     :root { color-scheme: light dark; font-family: Tahoma, Arial, sans-serif; }
@@ -28,7 +29,31 @@
     <h1>بیسیم ایتا</h1>
     <p>نمونه اولیه برنامک ارتباط صوتی گروهی</p>
     <p>این صفحه برای آزمایش میزبانی HTTPS آماده شده است. امکانات ورود، گروه‌ها و مکالمه زنده هنوز پیاده‌سازی نشده‌اند.</p>
-    <span class="status">نسخه آزمایشی — در حال توسعه</span>
+    <span class="status" id="sdk-status">در حال بررسی محیط اجرا…</span>
+    <p id="sdk-details" aria-live="polite">اتصال به کیت توسعه ایتا بررسی می‌شود.</p>
   </main>
+  <script>
+    (function () {
+      const status = document.getElementById('sdk-status');
+      const details = document.getElementById('sdk-details');
+      const webApp = window.Eitaa && window.Eitaa.WebApp;
+      if (webApp) {
+        try {
+          if (typeof webApp.ready === 'function') webApp.ready();
+          if (typeof webApp.expand === 'function') webApp.expand();
+          status.textContent = 'کیت توسعه ایتا شناسایی شد';
+          const platform = webApp.platform || 'نامشخص';
+          const version = webApp.version || 'نامشخص';
+          details.textContent = 'محیط: ' + platform + ' | نسخه کیت: ' + version + ' — مرحله اتصال اولیه انجام شد.';
+        } catch (error) {
+          status.textContent = 'خطا در راه‌اندازی کیت ایتا';
+          details.textContent = 'لطفاً برنامک را در نسخه رسمی ایتا دوباره آزمایش کنید.';
+        }
+      } else {
+        status.textContent = 'نمایش در مرورگر عادی';
+        details.textContent = 'برای آزمایش اتصال SDK، برنامک را از داخل پیام‌رسان ایتا باز کنید.';
+      }
+    })();
+  </script>
 </body>
 </html>
