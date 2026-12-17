@@ -7,7 +7,7 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check database.js",
+    "check": "node --check server.js && node --check database.js && node --check sessions-repository.js",
     "test": "node --test"
   },
   "dependencies": {
