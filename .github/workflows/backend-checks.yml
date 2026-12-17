@@ -29,6 +29,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+      - name: Install backend dependencies
+        run: npm install --no-package-lock
       - name: Check server syntax
         run: npm run check
       - name: Run backend tests
