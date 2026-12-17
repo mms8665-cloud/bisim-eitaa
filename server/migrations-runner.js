@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 const DEFAULT_MIGRATIONS_DIRECTORY = fileURLToPath(new URL("./migrations/", import.meta.url));
 const MIGRATION_LOCK_KEY = "718402991";
@@ -33,7 +34,7 @@ export async function runMigrations(pool, {
 
     for (const file of files) {
       if (applied.has(file)) continue;
-      const sql = await readFileFn(new URL(`file://${migrationsDirectory.replace(/\\\\/g, "/")}/${file}`), "utf8");
+      const sql = await readFileFn(join(migrationsDirectory, file), "utf8");
       if (typeof sql !== "string" || !sql.trim()) {
         throw new Error(`Migration file is empty: ${file}`);
       }
