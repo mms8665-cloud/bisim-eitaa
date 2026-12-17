@@ -28,5 +28,6 @@ The verifier follows the HMAC-SHA256 process shown in Eitaa's published initData
 - Never log or expose the full initData string.
 - Never put bot tokens, signing secrets, private keys, or database credentials in this public repository.
 - The initial PostgreSQL schema is documented in `DATABASE.md` and `migrations/001_initial_schema.sql`; it has not been applied to a live database.
-- The application does not yet connect to PostgreSQL. Group persistence, invitation authorization, persistent sessions, and realtime audio are not implemented.
+- `groups-repository.js` now contains a transactional group-creation repository function, with unit tests using a mocked database client. It is not wired to an HTTP route and is not connected to a live database.
+- The application does not yet connect to PostgreSQL. Invitation authorization, persistent sessions, and realtime audio are not implemented.
 - Configure `ALLOWED_ORIGINS` to the exact production frontend origin when deploying.
