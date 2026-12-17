@@ -37,7 +37,7 @@ No production database URL or credentials belong in Git. Configure `DATABASE_URL
 
 ## Rules that the service must enforce transactionally
 
-A relational CHECK constraint cannot safely count rows in another table. Before enabling group APIs, implement these checks inside database transactions (and consider row-level locking):
+A relational CHECK constraint cannot safely count rows in another table. Before implementing the remaining membership, role, and invitation APIs, enforce these checks inside database transactions (and consider row-level locking):
 1. At most 20 active memberships in the free version. The schema permits a capacity up to 50 for a future paid tier; the service must authorize any increase.
 2. At most four active deputies per group.
 3. Exactly one active owner membership, matching `groups.owner_id`.
@@ -49,6 +49,6 @@ Never accept an Eitaa user ID from an untrusted client as proof of identity. Res
 
 ## Migration status
 
-Neither migration has been run against a live PostgreSQL instance, and no database has been provisioned yet. The session and migration runner have mocked-client unit tests; these are not live PostgreSQL integration tests.
+Neither migration has been run against a live PostgreSQL instance, and no database has been provisioned yet. The group-creation HTTP route is implemented but cannot complete successfully until a PostgreSQL database is configured and migrations are applied. The session and migration runner have mocked-client unit tests; these are not live PostgreSQL integration tests.
 
-`groups-repository.js` implements atomic group creation plus the initial owner membership, and its unit tests also use a mocked client. The application does not yet have a group HTTP/service authorization layer. Do not expose group creation until session-backed authorization is implemented and verified.
+`groups-repository.js` implements atomic group creation plus the initial owner membership, and its unit tests also use a mocked client. The `POST /api/v1/groups` endpoint is now wired to the verified server-side session layer. It accepts only `name`, `category`, and `visibility`; resolves the creator from the bearer session; and writes the group plus its owner membership in one transaction. The unique constraint on `groups.created_by` enforces the one-group-per-account rule under concurrent requests. HTTP tests currently cover missing authentication, rejection of caller-supplied identity, and the database-unavailable response. Repository transaction tests use a mocked PostgreSQL client; no live PostgreSQL integration test has been run.
