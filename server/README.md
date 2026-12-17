@@ -1,6 +1,6 @@
 # Bisim Eitaa API foundation
 
-This folder contains a minimal Node.js HTTP service, Eitaa launch-data verification, PostgreSQL connectivity, and persistent bearer-session foundations.
+This folder contains a minimal Node.js HTTP service, Eitaa launch-data verification, PostgreSQL connectivity, persistent bearer-session foundations, and an explicit SQL migration runner.
 
 ## Requirements
 - Node.js 20 or newer
@@ -11,8 +11,11 @@ This folder contains a minimal Node.js HTTP service, Eitaa launch-data verificat
 npm install
 npm run check
 npm test
+npm run migrate
 npm start
 ```
+
+Run `npm run migrate` only after setting a valid private `DATABASE_URL`. Migrations are applied in filename order, recorded in `schema_migrations`, protected by a PostgreSQL advisory lock, and each file is executed in its own transaction. Already-applied migration files are skipped.
 
 ## Endpoints
 - `GET /health`: process liveness; does not imply the database is available.
@@ -38,8 +41,8 @@ The verifier follows the HMAC-SHA256 process shown in Eitaa's published initData
 - Do not trust user identifiers supplied separately by browser JavaScript.
 - Never log or expose the full initData string or bearer session token.
 - Never put bot tokens, signing secrets, private keys, or database credentials in this public repository.
-- The initial PostgreSQL schema is documented in `DATABASE.md` and `migrations/001_initial_schema.sql`; it has not been applied to a live database. Apply `migrations/002_user_sessions.sql` after the initial schema.
+- Apply migrations `001_initial_schema.sql` and `002_user_sessions.sql` with `npm run migrate` after provisioning PostgreSQL.
 - `groups-repository.js` contains transactional group creation with mocked-client unit tests. It is not wired to an HTTP route.
-- The PostgreSQL pool and session repository are implemented, but no live database has been provisioned or connected yet.
-- A migration runner, group authorization layer, invitation flow, and realtime audio are not implemented.
+- The PostgreSQL pool, migration runner, and session repository are implemented, but no live database has been provisioned or connected yet.
+- Group authorization, invitation flow, and realtime audio are not implemented.
 - Configure `ALLOWED_ORIGINS` to the exact production frontend origin when deploying.
