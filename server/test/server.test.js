@@ -1,12 +1,30 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
 
 const serverDirectory = fileURLToPath(new URL("../", import.meta.url));
+const appToken = "test-only-eitaa-app-token";
 let child;
 let baseUrl;
+
+function createSignedInitData(overrides = {}) {
+  const fields = new URLSearchParams({
+    auth_date: String(Math.floor(Date.now() / 1000)),
+    user: JSON.stringify({ id: 123456, first_name: "Test", username: "test_user" }),
+    query_id: "test-query",
+    ...overrides
+  });
+  const pairs = [...fields.entries()]
+    .sort(([keyA], [keyB]) => keyA < keyB ? -1 : keyA > keyB ? 1 : 0)
+    .map(([key, value]) => `${key}=${value}`);
+  const secretKey = crypto.createHmac("sha256", "WebAppData").update(appToken).digest();
+  const hash = crypto.createHmac("sha256", secretKey).update(pairs.join("\\n")).digest("hex");
+  fields.set("hash", hash);
+  return fields.toString();
+}
 
 async function getFreePort() {
   const probe = net.createServer();
@@ -27,6 +45,7 @@ before(async () => {
     env: {
       ...process.env,
       PORT: String(port),
+      EITAA_APP_TOKEN: appToken,
       ALLOWED_ORIGINS: "https://mms8665-cloud.github.io"
     },
     stdio: "ignore"
