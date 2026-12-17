@@ -1,21 +1,25 @@
 # Database design
 
-The first schema migration is `migrations/001_initial_schema.sql` and targets PostgreSQL.
+The first schema migration is `migrations/001_initial_schema.sql` and targets PostgreSQL. The second migration, `migrations/002_user_sessions.sql`, adds persistent login sessions and must be applied after the initial schema.
 
 ## Scope
 
-The migration defines:
+The initial migration defines:
 - `users`: Eitaa account identifiers stored as text to avoid numeric precision/overflow issues.
 - `groups`: group identity, creator, current owner, category, visibility, capacity and lifecycle state.
 - `group_memberships`: each user's role and membership state in a group.
 - `group_invites`: single-account invitations; only a SHA-256 token hash is stored.
 - `group_audit_log`: an append-oriented record of administrative events.
 
+The session migration defines `user_sessions`. It stores a SHA-256 hash of each opaque bearer token, the associated Eitaa account, creation/expiry timestamps, and an optional revocation timestamp. Raw bearer tokens are never stored.
+
 The unique constraint on `groups.created_by` preserves the initial rule that one Eitaa account may create only one group, including after that group is soft-deleted. A deleted group can later be purged according to a retention policy, but its creator record must be retained if this one-group-ever rule is still required.
 
-## Connection layer
+## Connection and session layer
 
 `database.js` creates a bounded `pg` Pool only when `DATABASE_URL` is present. It defaults to TLS with certificate verification enabled, supports explicitly disabling TLS for trusted local development, and applies connection/idle timeouts. The `/health/ready` endpoint performs a minimal `SELECT 1`; `/health` remains a process-only liveness check.
+
+After successful Eitaa initData verification, `sessions-repository.js` upserts the verified user and inserts a seven-day session inside one transaction. The API returns the opaque token once. The `/api/v1/me` endpoint hashes the presented bearer token and looks up only non-revoked, unexpired sessions. Logout revokes the matching session.
 
 No production database URL or credentials belong in Git. Configure `DATABASE_URL` and, if needed, `DATABASE_SSL` in the hosting provider's private environment settings.
 
@@ -33,6 +37,6 @@ Never accept an Eitaa user ID from an untrusted client as proof of identity. Res
 
 ## Migration status
 
-The schema has **not** been run against a live PostgreSQL instance, and no database has been provisioned yet. `groups-repository.js` implements atomic group creation plus the initial owner membership, and its unit tests use a mocked client; these are not live PostgreSQL integration tests.
+Neither migration has been run against a live PostgreSQL instance, and no database has been provisioned yet. The session repository has mocked-client unit tests; these are not live PostgreSQL integration tests.
 
-The application does not use these tables until a migration runner, verified-session integration, and HTTP/service authorization layer are configured. The pool connection layer alone does not mean the database is provisioned or the schema has been applied.
+`groups-repository.js` implements atomic group creation plus the initial owner membership, and its unit tests also use a mocked client. The application does not yet have a migration runner or group HTTP/service authorization layer. Do not expose group creation until both are implemented and verified.
