@@ -1,5 +1,4 @@
 -- Persistent bearer sessions. Only SHA-256 token hashes are stored.
-BEGIN;
 
 CREATE TABLE IF NOT EXISTS user_sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -16,4 +15,3 @@ CREATE INDEX IF NOT EXISTS user_sessions_user_expiry_idx
   ON user_sessions (eitaa_user_id, expires_at DESC)
   WHERE revoked_at IS NULL;
 
-COMMIT;
