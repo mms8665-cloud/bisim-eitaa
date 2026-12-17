@@ -254,3 +254,43 @@ test("allowed CORS preflight requests receive the expected methods", async () =>
   assert.equal(response.headers.get("access-control-allow-origin"), "https://mms8665-cloud.github.io");
   assert.equal(response.headers.get("access-control-allow-methods"), "GET, POST, OPTIONS");
 });
+
+
+test("group creation requires a bearer session and ignores caller-supplied identity", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      userId: "forged-user",
+      authenticatedUser: { id: "forged-user" },
+      name: "Test group",
+      category: "factory",
+      visibility: "private"
+    })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "session_required" });
+});
+
+test("group creation does not proceed with a token when PostgreSQL is unavailable", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${"A".repeat(43)}`
+    },
+    body: JSON.stringify({
+      name: "Test group",
+      category: "factory",
+      visibility: "private"
+    })
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
+});
+
+test("GET /api/v1/groups is rejected because group creation is POST-only", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups`);
+  assert.equal(response.status, 405);
+  assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
+});
