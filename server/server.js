@@ -2,6 +2,7 @@ import http from "node:http";
 import { validateEitaaInitData } from "./auth.js";
 import { checkDatabase, createDatabasePool } from "./database.js";
 import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
+import { createGroupInDatabase, GroupPersistenceError } from "./groups-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -118,6 +119,64 @@ const server = http.createServer(async (request, response) => {
     }
   }
 
+  if (request.url === "/api/v1/groups" && request.method === "POST") {
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+
+    let user;
+    try {
+      user = await findSessionUser(databasePool, token);
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+    if (!user) {
+      return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    }
+
+    let body;
+    try { body = await readJson(request); }
+    catch (error) {
+      const tooLarge = error.message === "body_too_large";
+      return sendJson(response, tooLarge ? 413 : 400, {
+        ok: false, error: tooLarge ? "body_too_large" : "invalid_json"
+      });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some((key) => !["name", "category", "visibility"].includes(key))) {
+      return sendJson(response, 400, { ok: false, error: "invalid_group_data" });
+    }
+
+    try {
+      const group = await createGroupInDatabase(databasePool, {
+        authenticatedUser: user,
+        name: body.name,
+        category: body.category,
+        visibility: body.visibility
+      });
+      return sendJson(response, 201, { ok: true, group });
+    } catch (error) {
+      if (error instanceof GroupPersistenceError) {
+        if (error.code === "group_creation_limit_reached") {
+          return sendJson(response, 409, { ok: false, error: error.code });
+        }
+        if (error.code === "invalid_group_data" ||
+            error.code === "invalid_owner_id" ||
+            error.code === "invalid_group_name" ||
+            error.code === "invalid_group_category" ||
+            error.code === "invalid_group_visibility") {
+          return sendJson(response, 400, { ok: false, error: error.code });
+        }
+        if (error.code === "database_not_configured") {
+          return sendJson(response, 503, { ok: false, error: error.code });
+        }
+      }
+      return sendJson(response, 503, { ok: false, error: "group_creation_failed" });
+    }
+  }
+
   if (request.url === "/api/v1/me" && request.method === "GET") {
     if (!databasePool) {
       return sendJson(response, 503, { ok: false, error: "database_not_configured" });
@@ -149,7 +208,7 @@ const server = http.createServer(async (request, response) => {
 
   if (request.url === "/health" || request.url === "/health/ready" ||
       request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa" ||
-      request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout") {
+      request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout" || request.url === "/api/v1/groups") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
   }
   if (request.method !== "GET" && request.method !== "POST") {
