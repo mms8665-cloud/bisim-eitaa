@@ -1,0 +1,110 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import { fileURLToPath } from "node:url";
+
+const serverDirectory = fileURLToPath(new URL("../", import.meta.url));
+let child;
+let baseUrl;
+
+async function getFreePort() {
+  const probe = net.createServer();
+  await new Promise((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = probe.address();
+  await new Promise((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+  return port;
+}
+
+before(async () => {
+  const port = await getFreePort();
+  baseUrl = `http://127.0.0.1:${port}`;
+  child = spawn(process.execPath, ["server.js"], {
+    cwd: serverDirectory,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      ALLOWED_ORIGINS: "https://mms8665-cloud.github.io"
+    },
+    stdio: "ignore"
+  });
+
+  let ready = false;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (child.exitCode !== null) throw new Error("Server exited before becoming ready");
+    try {
+      const response = await fetch(`${baseUrl}/health`);
+      if (response.ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!ready) {
+    child.kill();
+    throw new Error("Server did not become ready within 5 seconds");
+  }
+});
+
+after(() => {
+  if (child && child.exitCode === null) child.kill();
+});
+
+test("GET /health returns a healthy service response", async () => {
+  const response = await fetch(`${baseUrl}/health`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    service: "bisim-eitaa-server",
+    status: "running"
+  });
+});
+
+test("GET /api/v1/status reports unfinished capabilities honestly", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/status`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    service: "bisim-eitaa",
+    apiVersion: 1,
+    stage: "foundation",
+    authentication: "not_configured",
+    realtimeAudio: "not_implemented"
+  });
+});
+
+test("unknown paths return 404", async () => {
+  const response = await fetch(`${baseUrl}/missing`);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { ok: false, error: "not_found" });
+});
+
+test("unsupported methods return 405", async () => {
+  const response = await fetch(`${baseUrl}/health`, { method: "POST" });
+  assert.equal(response.status, 405);
+  assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
+});
+
+test("allowed frontend origin receives CORS permission", async () => {
+  const response = await fetch(`${baseUrl}/health`, {
+    headers: { Origin: "https://mms8665-cloud.github.io" }
+  });
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://mms8665-cloud.github.io");
+});
+
+test("unapproved origin is rejected for preflight", async () => {
+  const response = await fetch(`${baseUrl}/health`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://example.invalid",
+      "Access-Control-Request-Method": "GET"
+    }
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { ok: false, error: "origin_not_allowed" });
+});
