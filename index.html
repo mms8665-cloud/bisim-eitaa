@@ -44,7 +44,12 @@
           status.textContent = 'کیت توسعه ایتا شناسایی شد';
           const platform = webApp.platform || 'نامشخص';
           const version = webApp.version || 'نامشخص';
-          details.textContent = 'محیط: ' + platform + ' | نسخه کیت: ' + version + ' — مرحله اتصال اولیه انجام شد.';
+          const hasInitData = typeof webApp.initData === 'string' && webApp.initData.length > 0;
+          const hasUser = !!(webApp.initDataUnsafe && webApp.initDataUnsafe.user);
+          details.textContent = 'محیط: ' + platform + ' | نسخه کیت: ' + version +
+            ' | داده اولیه: ' + (hasInitData ? 'دریافت شد' : 'دریافت نشد') +
+            ' | اطلاعات کاربر: ' + (hasUser ? 'موجود' : 'موجود نیست') +
+            ' — این بررسی فقط دریافت داده را نشان می‌دهد و احراز هویت امنیتی نیست.';
         } catch (error) {
           status.textContent = 'خطا در راه‌اندازی کیت ایتا';
           details.textContent = 'لطفاً برنامک را در نسخه رسمی ایتا دوباره آزمایش کنید.';
