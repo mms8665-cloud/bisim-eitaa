@@ -21,7 +21,7 @@ function createSignedInitData(overrides = {}) {
     .sort(([keyA], [keyB]) => keyA < keyB ? -1 : keyA > keyB ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`);
   const secretKey = crypto.createHmac("sha256", "WebAppData").update(appToken).digest();
-  const hash = crypto.createHmac("sha256", secretKey).update(pairs.join("\\n")).digest("hex");
+  const hash = crypto.createHmac("sha256", secretKey).update(pairs.join("\n")).digest("hex");
   fields.set("hash", hash);
   return fields.toString();
 }
