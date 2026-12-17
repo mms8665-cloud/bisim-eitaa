@@ -84,6 +84,16 @@ test("GET /health returns a healthy service response", async () => {
   });
 });
 
+test("GET /health/ready reports database not configured without a connection string", async () => {
+  const response = await fetch(`${baseUrl}/health/ready`);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    ok: false,
+    status: "not_ready",
+    database: "not_configured"
+  });
+});
+
 test("GET /api/v1/status reports unfinished capabilities honestly", async () => {
   const response = await fetch(`${baseUrl}/api/v1/status`);
   assert.equal(response.status, 200);
@@ -93,6 +103,7 @@ test("GET /api/v1/status reports unfinished capabilities honestly", async () => 
     apiVersion: 1,
     stage: "authentication-foundation",
     authentication: "configured",
+    database: "not_configured",
     realtimeAudio: "not_implemented"
   });
 });
