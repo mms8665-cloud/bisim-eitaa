@@ -34,7 +34,7 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 
 ### Groups and membership
 
-- `GET /api/v1/groups/mine`: returns the group created by the authenticated account, or `null`.
+- `GET /api/v1/groups/discover?q=<text>`: lists at most 20 active public groups; optional name search is limited to 60 characters. Private and approval-only groups are excluded, and member identities are never returned.\n- `GET /api/v1/groups/mine`: returns the group created by the authenticated account, or `null`.
 - `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Accepts only `name`, `category`, and `visibility`; the owner membership and group record are committed in one transaction.
 - `GET /api/v1/groups/:groupId/members`: returns the active roster to an authenticated active member.
 - `POST /api/v1/groups/:groupId/requests`: creates a membership request for approval/public groups. Private groups remain invite-only.
@@ -78,6 +78,6 @@ GitHub Actions runs syntax checks and the backend test suite on Node.js 20 and 2
 
 Implemented backend areas include Eitaa launch-data validation, persistent sessions, group creation, member roster, invitations, join requests, member removal/ban controls, deputy assignment, ownership transfer, leaving, removed/banned member lists, and audit events.
 
-Not yet implemented: public group discovery/search, Eitaa deep-link delivery for invitation tokens, and realtime push-to-talk audio. These capabilities must not be presented as available until implemented and tested.
+Not yet implemented: Eitaa deep-link delivery for invitation tokens and realtime push-to-talk audio. These capabilities must not be presented as available until implemented and tested.
 
 No production PostgreSQL instance is provisioned by this repository or by the CI workflow. Provisioning a hosted database is a separate deployment decision with separate billing.
