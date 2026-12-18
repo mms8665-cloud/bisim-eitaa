@@ -41,6 +41,9 @@
   const pendingRequestList = document.getElementById("pending-request-list");
   const unbanMemberForm = document.getElementById("unban-member-form");
   const unbanMemberIdInput = document.getElementById("unban-member-id");
+  const loadBannedMembersButton = document.getElementById("load-banned-members-button");
+  const bannedMemberListMessage = document.getElementById("banned-member-list-message");
+  const bannedMemberList = document.getElementById("banned-member-list");
 
   const webApp = window.Eitaa && window.Eitaa.WebApp;
   const apiBase = (window.BISIM_API_BASE || "").replace(/\/$/, "");
@@ -467,6 +470,53 @@
     }
   }
 
+  async function loadBannedMembers() {
+    const groupId = managedGroupIdInput.value.trim();
+    if (!groupId || !sessionToken) return;
+    loadBannedMembersButton.disabled = true;
+    setMessage(bannedMemberListMessage, "در حال دریافت فهرست حساب‌های مسدودشده…");
+    bannedMemberList.replaceChildren();
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/banned-members",
+        { method: "GET" }
+      );
+      if (!response.ok || !result.ok) {
+        setMessage(bannedMemberListMessage, response.status === 403
+          ? "فقط مدیر اصلی می‌تواند فهرست مسدودشده‌ها را ببیند."
+          : "دریافت فهرست انجام نشد؛ اتصال سرور را بررسی کنید.");
+        return;
+      }
+      if (!result.members.length) {
+        setMessage(bannedMemberListMessage, "در حال حاضر هیچ حساب مسدودشده‌ای در این گروه وجود ندارد.");
+        return;
+      }
+      setMessage(bannedMemberListMessage, result.members.length + " حساب مسدودشده پیدا شد.");
+      for (const member of result.members) {
+        const item = document.createElement("article");
+        item.className = "request-item";
+        const name = document.createElement("h3");
+        name.textContent = member.firstName || member.username || "کاربر ایتا";
+        const identity = document.createElement("p");
+        identity.textContent = "شناسه ایتا: " + member.eitaaUserId;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = "رفع مسدودی";
+        button.addEventListener("click", async () => {
+          await performMemberAction(groupId, member.eitaaUserId, "unban", button);
+          await loadBannedMembers();
+        });
+        item.append(name, identity, button);
+        bannedMemberList.append(item);
+      }
+    } catch {
+      setMessage(bannedMemberListMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      loadBannedMembersButton.disabled = false;
+    }
+  }
+
   async function sendMembershipRequest(event) {
     event.preventDefault();
     if (!sessionToken) return;
@@ -733,6 +783,7 @@
   document.getElementById("copy-invite-token").addEventListener("click", () =>
     copyText(issuedInviteToken.value, createInviteMessage));
   loadRequestsButton.addEventListener("click", loadPendingRequests);
+  loadBannedMembersButton.addEventListener("click", loadBannedMembers);
   unbanMemberForm.addEventListener("submit", async event => {
     event.preventDefault();
     const groupId = managedGroupIdInput.value.trim();
