@@ -45,7 +45,7 @@ test("owner can remove an ordinary active member transactionally and revoke thei
   assert.ok(pool.calls.some(x => x.sql.includes("SET status = $3, role = 'member'")));
   assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_invites")));
   assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_membership_requests")));
-  assert.ok(pool.calls.some(x => x.sql.includes("'member_remove'")));
+  assert.ok(pool.calls.some(x => x.sql.startsWith("INSERT INTO group_audit_log") && x.values[2] === "member_remove"));
   assert.equal(pool.calls.at(-2).sql, "COMMIT");
   assert.equal(pool.calls.at(-1).sql, "RELEASE");
 });
