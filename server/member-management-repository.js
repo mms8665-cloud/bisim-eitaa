@@ -239,8 +239,8 @@ export async function leaveGroup(pool, input) {
 
 
 /**
- * Lists removed (not banned) accounts for active group owners and deputies.
- * Authorization is enforced in the same query that reads account details.
+ * Lists removed accounts for active owners and deputies. The access decision
+ * and roster read share one SQL statement to avoid authorization races.
  */
 export async function listRemovedGroupMembers(pool, input) {
   if (!pool || typeof pool.query !== "function") {
@@ -249,24 +249,33 @@ export async function listRemovedGroupMembers(pool, input) {
   const actorId = normalizeUser(input?.authenticatedUser);
   const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
   const result = await pool.query(
-    `SELECT gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
-     FROM group_memberships gm
-     JOIN users u ON u.eitaa_user_id = gm.eitaa_user_id
-     JOIN groups g ON g.id = gm.group_id
-     JOIN group_memberships actor
-       ON actor.group_id = g.id
-      AND actor.eitaa_user_id = $2
-      AND actor.role IN ('owner', 'deputy')
-      AND actor.status = 'active'
-     WHERE gm.group_id = $1
-       AND g.status = 'active'
-       AND gm.status = 'removed'
-     ORDER BY gm.updated_at DESC, gm.eitaa_user_id ASC`,
+    `WITH access AS (
+       SELECT
+         EXISTS (SELECT 1 FROM groups g WHERE g.id = $1 AND g.status = 'active') AS group_exists,
+         EXISTS (
+           SELECT 1 FROM groups g
+           JOIN group_memberships actor ON actor.group_id = g.id
+           WHERE g.id = $1 AND g.status = 'active'
+             AND actor.eitaa_user_id = $2
+             AND actor.role IN ('owner', 'deputy')
+             AND actor.status = 'active'
+         ) AS allowed
+     )
+     SELECT access.group_exists, access.allowed,
+            gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
+     FROM access
+     LEFT JOIN group_memberships gm
+       ON access.allowed AND gm.group_id = $1 AND gm.status = 'removed'
+     LEFT JOIN users u ON u.eitaa_user_id = gm.eitaa_user_id
+     ORDER BY gm.updated_at DESC NULLS LAST, gm.eitaa_user_id ASC NULLS LAST`,
     [groupId, actorId]
   );
+  const first = result.rows[0];
+  if (!first?.group_exists) throw new MemberManagementError("group_not_found");
+  if (!first.allowed) throw new MemberManagementError("removed_members_permission_denied");
   return {
     groupId,
-    members: result.rows.map(row => ({
+    members: result.rows.filter(row => row.eitaa_user_id !== null).map(row => ({
       eitaaUserId: row.eitaa_user_id,
       firstName: row.first_name,
       username: row.username,
@@ -276,9 +285,8 @@ export async function listRemovedGroupMembers(pool, input) {
 }
 
 /**
- * Lists banned accounts only for the active group owner.
- * The authorization predicate is part of the same SQL statement that
- * retrieves the roster, so non-owners receive no account information.
+ * Lists banned accounts only for the active group owner. The access decision
+ * and roster read share one SQL statement to avoid authorization races.
  */
 export async function listBannedGroupMembers(pool, input) {
   if (!pool || typeof pool.query !== "function") {
@@ -287,25 +295,32 @@ export async function listBannedGroupMembers(pool, input) {
   const actorId = normalizeUser(input?.authenticatedUser);
   const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
   const result = await pool.query(
-    `SELECT gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
-     FROM group_memberships gm
-     JOIN users u ON u.eitaa_user_id = gm.eitaa_user_id
-     JOIN groups g ON g.id = gm.group_id
-     JOIN group_memberships actor
-       ON actor.group_id = g.id
-      AND actor.eitaa_user_id = $2
-      AND actor.role = 'owner'
-      AND actor.status = 'active'
-     WHERE gm.group_id = $1
-       AND g.owner_id = $2
-       AND g.status = 'active'
-       AND gm.status = 'banned'
-     ORDER BY gm.updated_at DESC, gm.eitaa_user_id ASC`,
+    `WITH access AS (
+       SELECT
+         EXISTS (SELECT 1 FROM groups g WHERE g.id = $1 AND g.status = 'active') AS group_exists,
+         EXISTS (
+           SELECT 1 FROM groups g
+           JOIN group_memberships actor ON actor.group_id = g.id
+           WHERE g.id = $1 AND g.owner_id = $2 AND g.status = 'active'
+             AND actor.eitaa_user_id = $2
+             AND actor.role = 'owner' AND actor.status = 'active'
+         ) AS allowed
+     )
+     SELECT access.group_exists, access.allowed,
+            gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
+     FROM access
+     LEFT JOIN group_memberships gm
+       ON access.allowed AND gm.group_id = $1 AND gm.status = 'banned'
+     LEFT JOIN users u ON u.eitaa_user_id = gm.eitaa_user_id
+     ORDER BY gm.updated_at DESC NULLS LAST, gm.eitaa_user_id ASC NULLS LAST`,
     [groupId, actorId]
   );
+  const first = result.rows[0];
+  if (!first?.group_exists) throw new MemberManagementError("group_not_found");
+  if (!first.allowed) throw new MemberManagementError("banned_members_permission_denied");
   return {
     groupId,
-    members: result.rows.map(row => ({
+    members: result.rows.filter(row => row.eitaa_user_id !== null).map(row => ({
       eitaaUserId: row.eitaa_user_id,
       firstName: row.first_name,
       username: row.username,
