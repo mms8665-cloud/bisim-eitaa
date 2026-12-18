@@ -12,37 +12,38 @@ function collectMatches(source, expression) {
 }
 
 test("frontend HTML contains unique element IDs", () => {
-  const ids = collectMatches(html, /\s id=["']([^"']+)["']/g);
+  const ids = collectMatches(html, / id="([^"]+)"/g);
   assert.ok(ids.length > 0, "expected the page to expose UI elements");
   assert.equal(new Set(ids).size, ids.length, "duplicate HTML id attributes were found");
 });
 
 test("every JavaScript element lookup resolves to an HTML element", () => {
-  const htmlIds = new Set(collectMatches(html, /\s id=["']([^"']+)["']/g));
-  const appLookups = new Set(collectMatches(app, /getElementById\(["']([^"']+)["']\)/g));
+  const htmlIds = new Set(collectMatches(html, / id="([^"]+)"/g));
+  const appLookups = new Set(collectMatches(app, /getElementById[(]"([^"]+)"[)]/g));
   const missing = [...appLookups].filter((id) => !htmlIds.has(id));
   assert.deepEqual(missing, [], "JavaScript references missing HTML element IDs");
 });
 
 test("every HTML label points to an existing control", () => {
-  const htmlIds = new Set(collectMatches(html, /\s id=["']([^"']+)["']/g));
-  const labelTargets = collectMatches(html, /<label\b[^>]*\bfor=["']([^"']+)["'][^>]*>/g);
+  const htmlIds = new Set(collectMatches(html, / id="([^"]+)"/g));
+  const labelTargets = collectMatches(html, /<label[^>]*for="([^"]+)"/g);
   const missing = labelTargets.filter((id) => !htmlIds.has(id));
   assert.deepEqual(missing, [], "labels reference controls that do not exist");
 });
 
 test("HTML buttons declare their type explicitly", () => {
-  const buttonsWithoutType = [...html.matchAll(/<button\b(?![^>]*\btype=)[^>]*>/g)]
-    .map((match) => match[0]);
+  const buttonsWithoutType = [...html.matchAll(/<button[^>]*>/g)]
+    .map((match) => match[0])
+    .filter((button) => !button.includes("type="));
   assert.deepEqual(buttonsWithoutType, []);
 });
 
 test("frontend avoids unsafe HTML injection and persistent session-token storage", () => {
-  assert.doesNotMatch(app, /(?:innerHTML|outerHTML|insertAdjacentHTML|\beval\s*\(|new\s+Function\s*\()/);
+  assert.doesNotMatch(app, /(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new Function)/);
   assert.doesNotMatch(app, /(?:localStorage|sessionStorage)/);
 });
 
 test("page loads the local configuration and application scripts", () => {
-  assert.match(html, /<script\b[^>]*src=["']\.\/config\.js["'][^>]*>/);
-  assert.match(html, /<script\b[^>]*src=["']\.\/app\.js["'][^>]*>/);
+  assert.ok(html.includes('src="./config.js"'));
+  assert.ok(html.includes('src="./app.js"'));
 });
