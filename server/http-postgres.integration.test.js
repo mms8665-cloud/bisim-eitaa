@@ -223,7 +223,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       assert.ok(stored.rows[0]?.revoked_at);
     });
   } finally {
-    if (child && child.exitCode === null) {
+    if (child && child.exitCode === null && child.signalCode === null) {
       const exited = new Promise((resolve) => child.once("exit", resolve));
       child.kill("SIGTERM");
       await exited;
