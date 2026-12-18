@@ -121,7 +121,7 @@ const server = http.createServer(async (request, response) => {
   }
 
   const requestPath = (request.url || "/").split("?")[0];
-  const inviteCreateMatch = /^\\/api\\/v1\\/groups\\/([^/]+)\\/invites$/.exec(requestPath);
+  const inviteCreateMatch = /^\/api\/v1\/groups\/([^/]+)\/invites$/.exec(requestPath);
 
   if (inviteCreateMatch) {
     if (request.method !== "POST") {
