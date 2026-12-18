@@ -93,7 +93,7 @@ test("group lookup uses the verified account ID and maps the database row", asyn
   const calls = [];
   const pool = {
     async query(sql, values) {
-      calls.push({ sql: sql.replace(/\\s+/g, " ").trim(), values });
+      calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values });
       return { rows: [{
         id: "group-1",
         name: "گروه آزمایشی",
@@ -114,7 +114,7 @@ test("group lookup uses the verified account ID and maps the database row", asyn
   });
 
   assert.equal(calls.length, 1);
-  assert.match(calls[0].sql, /WHERE created_by = \\$1/);
+  assert.match(calls[0].sql, /WHERE created_by = \$1/);
   assert.deepEqual(calls[0].values, ["eitaa-123"]);
   assert.deepEqual(group, {
     id: "group-1",
