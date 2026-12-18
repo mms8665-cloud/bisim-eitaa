@@ -25,6 +25,8 @@ Run `npm run migrate` only after setting a valid private `DATABASE_URL`. Migrati
 - `GET /api/v1/me`: returns the identity associated with a valid, unexpired session.
 - `POST /api/v1/auth/logout`: revokes the presented session.
 - `GET /api/v1/groups/mine`: returns the single group originally created by the authenticated Eitaa account, or `null` when the account has not created one.
+- `POST /api/v1/groups/:groupId/invites`: issues a seven-day, single-use invitation for one specified Eitaa account. Only active group owners and deputies may create invitations; the raw random token is returned once and only its SHA-256 hash is stored.
+- `POST /api/v1/invites/accept`: accepts an invitation for the authenticated Eitaa account only. Forwarded links, expired/used invitations, banned users, and full groups are rejected.
 - `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Requires a valid bearer session; accepts only `name`, `category`, and `visibility`. Returns 409 when that account has already created a group. The owner membership and group row are committed in one database transaction.
 
 For authenticated endpoints, send `Authorization: Bearer <session-token>`. The browser must treat the token as sensitive and must never log it or place it in a URL.
@@ -42,10 +44,11 @@ The verifier follows the HMAC-SHA256 process shown in Eitaa's published initData
 - Sessions expire after seven days and can be revoked by logout. The server checks expiry and revocation on every profile lookup.
 - Do not trust user identifiers supplied separately by browser JavaScript.
 - Never log or expose the full initData string or bearer session token.
+- Invitation tokens are random 256-bit values; only their SHA-256 hashes are persisted. A replacement invitation invalidates prior unused invitations for the same account and group.
 - Never put bot tokens, signing secrets, private keys, or database credentials in this public repository.
 - Apply migrations `001_initial_schema.sql` and `002_user_sessions.sql` with `npm run migrate` after provisioning PostgreSQL.
 - Group creation is wired to `POST /api/v1/groups`. The account identity is loaded from the verified server-side session; caller-supplied user IDs are not accepted. The database unique constraint remains the concurrency-safe enforcement of the one-group-per-account rule.
 - Group creation HTTP tests currently verify the authentication boundary and database-unavailable behavior. Repository transaction tests use a mocked PostgreSQL client; a live PostgreSQL integration test is still pending.
 - The PostgreSQL pool, migration runner, and session repository are implemented, but no live database has been provisioned or connected yet.
-- Group authorization, invitation flow, and realtime audio are not implemented.
+- Fine-grained group authorization beyond owner/deputy invitation permissions, membership requests, and realtime audio are not implemented.
 - Configure `ALLOWED_ORIGINS` to the exact production frontend origin when deploying.
