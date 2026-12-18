@@ -656,8 +656,8 @@
         button.className = "secondary";
         button.textContent = "رفع مسدودی";
         button.addEventListener("click", async () => {
-          await performMemberAction(groupId, member.eitaaUserId, "unban", button);
-          await loadBannedMembers();
+          const succeeded = await performMemberAction(groupId, member.eitaaUserId, "unban", button);
+          if (succeeded) await loadBannedMembers();
         });
         item.append(name, identity, button);
         bannedMemberList.append(item);
