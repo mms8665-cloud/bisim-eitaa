@@ -44,6 +44,9 @@
   const loadBannedMembersButton = document.getElementById("load-banned-members-button");
   const bannedMemberListMessage = document.getElementById("banned-member-list-message");
   const bannedMemberList = document.getElementById("banned-member-list");
+  const loadRemovedMembersButton = document.getElementById("load-removed-members-button");
+  const removedMemberListMessage = document.getElementById("removed-member-list-message");
+  const removedMemberList = document.getElementById("removed-member-list");
 
   const webApp = window.Eitaa && window.Eitaa.WebApp;
   const apiBase = (window.BISIM_API_BASE || "").replace(/\/$/, "");
@@ -470,6 +473,82 @@
     }
   }
 
+  async function issueRejoinInvite(groupId, member, button) {
+    if (!window.confirm("برای این حساب کد دعوت یک‌بارمصرف جدید صادر شود؟")) return;
+    button.disabled = true;
+    setMessage(removedMemberListMessage, "در حال صدور دعوت مجدد…");
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/invites",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ invitedEitaaUserId: member.eitaaUserId })
+        }
+      );
+      if (!response.ok || !result.ok || !result.invitation) {
+        setMessage(removedMemberListMessage,
+          result.error === "member_banned"
+            ? "این حساب مسدود است و امکان دعوت مجدد ندارد."
+            : "صدور دعوت مجدد انجام نشد؛ مجوز و وضعیت گروه را بررسی کنید.");
+        return;
+      }
+      const token = result.invitation.token;
+      setMessage(removedMemberListMessage,
+        "کد دعوت اختصاصی برای " + member.eitaaUserId + " صادر شد. این کد فقط برای همان حساب و تا ۷ روز معتبر است: " + token);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try { await navigator.clipboard.writeText(token); } catch {}
+      }
+    } catch {
+      setMessage(removedMemberListMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function loadRemovedMembers() {
+    const groupId = managedGroupIdInput.value.trim();
+    if (!groupId || !sessionToken) return;
+    loadRemovedMembersButton.disabled = true;
+    setMessage(removedMemberListMessage, "در حال دریافت فهرست اعضای حذف‌شده…");
+    removedMemberList.replaceChildren();
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/removed-members",
+        { method: "GET" }
+      );
+      if (!response.ok || !result.ok) {
+        setMessage(removedMemberListMessage,
+          "دریافت فهرست انجام نشد؛ فقط مدیر اصلی یا معاون فعال مجاز است.");
+        return;
+      }
+      if (!result.members.length) {
+        setMessage(removedMemberListMessage, "هیچ عضو حذف‌شده‌ای در این گروه وجود ندارد.");
+        return;
+      }
+      setMessage(removedMemberListMessage, result.members.length + " عضو حذف‌شده پیدا شد.");
+      for (const member of result.members) {
+        const item = document.createElement("article");
+        item.className = "request-item";
+        const name = document.createElement("h3");
+        name.textContent = member.firstName || member.username || "کاربر ایتا";
+        const identity = document.createElement("p");
+        identity.textContent = "شناسه ایتا: " + member.eitaaUserId;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = "صدور دعوت مجدد";
+        button.addEventListener("click", () => issueRejoinInvite(groupId, member, button));
+        item.append(name, identity, button);
+        removedMemberList.append(item);
+      }
+    } catch {
+      setMessage(removedMemberListMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      loadRemovedMembersButton.disabled = false;
+    }
+  }
+
   async function loadBannedMembers() {
     const groupId = managedGroupIdInput.value.trim();
     if (!groupId || !sessionToken) return;
@@ -784,6 +863,7 @@
     copyText(issuedInviteToken.value, createInviteMessage));
   loadRequestsButton.addEventListener("click", loadPendingRequests);
   loadBannedMembersButton.addEventListener("click", loadBannedMembers);
+  loadRemovedMembersButton.addEventListener("click", loadRemovedMembers);
   unbanMemberForm.addEventListener("submit", async event => {
     event.preventDefault();
     const groupId = managedGroupIdInput.value.trim();
