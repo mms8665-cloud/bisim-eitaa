@@ -294,3 +294,24 @@ test("GET /api/v1/groups is rejected because group creation is POST-only", async
   assert.equal(response.status, 405);
   assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
 });
+
+
+test("GET /api/v1/groups/mine requires a bearer session", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/mine`);
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "session_required" });
+});
+
+test("GET /api/v1/groups/mine stays unavailable until PostgreSQL is configured", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/mine`, {
+    headers: { Authorization: `Bearer ${"A".repeat(43)}` }
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
+});
+
+test("POST /api/v1/groups/mine is rejected because the lookup endpoint is read-only", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/mine`, { method: "POST" });
+  assert.equal(response.status, 405);
+  assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
+});
