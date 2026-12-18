@@ -10,15 +10,17 @@
   <style>
     :root { color-scheme: light dark; font-family: Tahoma, Arial, sans-serif; }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #f1f5f9; color: #0f172a; }
-    main { width: min(100%, 560px); padding: 26px; border-radius: 22px; background: #fff; box-shadow: 0 12px 36px #0f172a18; }
+    main { width: min(100%, 620px); padding: 26px; border-radius: 22px; background: #fff; box-shadow: 0 12px 36px #0f172a18; }
     header { text-align: center; }
     .mark { width: 70px; height: 70px; margin: 0 auto 16px; display: grid; place-items: center; border-radius: 22px; background: #1d4ed8; color: white; font-size: 34px; }
     h1 { margin: 0 0 8px; font-size: 25px; }
     h2 { margin: 0 0 14px; font-size: 19px; }
+    h3 { margin: 0 0 8px; font-size: 16px; }
     p { line-height: 1.9; color: #475569; margin: 8px 0; }
     .status { display: inline-block; margin-top: 14px; padding: 8px 14px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 13px; }
-    .panel { margin-top: 22px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 16px; text-align: right; }
+    .panel { margin-top: 20px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 16px; text-align: right; }
     .hint { margin: 0 0 16px; font-size: 13px; }
     .existing-group { margin: 16px 0; padding: 16px; border-radius: 12px; background: #f8fafc; }
     .existing-group h3 { margin: 0 0 8px; font-size: 17px; }
@@ -26,11 +28,22 @@
     .existing-group .status { margin-top: 0; }
     label { display: block; margin: 14px 0 7px; font-size: 14px; font-weight: 700; }
     input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #0f172a; font: inherit; }
+    input.code-input { direction: ltr; text-align: left; font-family: Consolas, monospace; }
     input:focus, select:focus, button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
     fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
     fieldset:disabled { opacity: .58; }
-    button { width: 100%; min-height: 48px; margin-top: 20px; border: 0; border-radius: 11px; background: #1d4ed8; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    button { width: 100%; min-height: 46px; margin-top: 16px; padding: 10px 14px; border: 0; border-radius: 11px; background: #1d4ed8; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
     button:disabled { cursor: not-allowed; background: #64748b; }
+    button.secondary { background: #475569; }
+    .inline-actions { display: flex; gap: 8px; }
+    .inline-actions button { flex: 1; width: auto; margin-top: 8px; }
+    .message { min-height: 22px; margin-top: 10px; font-size: 13px; }
+    .token-result { margin-top: 14px; padding: 14px; border-radius: 12px; background: #eff6ff; }
+    .token-result p { font-size: 13px; }
+    .request-list { display: grid; gap: 10px; margin-top: 14px; }
+    .request-item { padding: 12px; border: 1px solid #e2e8f0; border-radius: 11px; }
+    .request-item p { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
+    .code-text { direction: ltr; unicode-bidi: plaintext; overflow-wrap: anywhere; font-family: Consolas, monospace; }
     #form-message { min-height: 24px; margin-top: 12px; font-size: 13px; }
     .footnote { margin-top: 18px; font-size: 12px; text-align: center; }
     @media (prefers-color-scheme: dark) {
@@ -39,7 +52,8 @@
       p { color: #cbd5e1; }
       .status { background: #1e3a8a; color: #dbeafe; }
       .panel { border-color: #475569; }
-      .existing-group { background: #0f172a; }
+      .existing-group, .request-item { background: #0f172a; border-color: #475569; }
+      .token-result { background: #172554; }
       input, select { background: #0f172a; color: #f8fafc; border-color: #64748b; }
     }
   </style>
@@ -55,11 +69,15 @@
     </header>
 
     <section class="panel" aria-labelledby="create-group-title">
-      <h2 id="create-group-title">ایجاد گروه جدید</h2>
-      <p class="hint">در نسخه فعلی، هر حساب ایتا فقط می‌تواند یک گروه ایجاد کند. ظرفیت گروه حداکثر ۲۰ عضو است.</p>
+      <h2 id="create-group-title">گروه شما</h2>
+      <p class="hint">هر حساب ایتا فقط می‌تواند یک گروه ایجاد کند. ظرفیت گروه نسخه رایگان حداکثر ۲۰ عضو است.</p>
       <div id="existing-group" class="existing-group" hidden aria-live="polite">
         <h3 id="existing-group-name"></h3>
         <p id="existing-group-details"></p>
+        <p>شناسه گروه: <span class="code-text" id="existing-group-id"></span></p>
+        <div class="inline-actions">
+          <button id="copy-group-id" class="secondary" type="button">کپی شناسه گروه</button>
+        </div>
         <span class="status" id="existing-group-status"></span>
       </div>
       <form id="group-form">
@@ -88,7 +106,56 @@
         <p id="form-message" aria-live="polite">برای فعال شدن فرم، ورود ایتا و اتصال سرور لازم است.</p>
       </form>
     </section>
-    <p class="footnote">اطلاعات ورود و توکن نشست فقط برای ارتباط امن با سرور استفاده می‌شوند.</p>
+
+    <section class="panel" id="account-tools" hidden aria-labelledby="account-tools-title">
+      <h2 id="account-tools-title">عضویت و دعوت</h2>
+      <p class="hint">شناسه حساب ایتای خود را برای دریافت دعوت اختصاصی در اختیار مدیر گروه قرار دهید.</p>
+      <p>شناسه حساب شما: <span class="code-text" id="current-account-id"></span></p>
+      <div class="inline-actions">
+        <button id="copy-account-id" class="secondary" type="button">کپی شناسه حساب</button>
+      </div>
+
+      <form id="invite-accept-form">
+        <label for="invite-token">کد دعوت اختصاصی</label>
+        <input id="invite-token" class="code-input" type="text" maxlength="43" minlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" placeholder="کد ۴۳ نویسه‌ای دعوت" required>
+        <button id="accept-invite-button" type="submit">پذیرش دعوت و عضویت</button>
+        <p id="invite-accept-message" class="message" aria-live="polite"></p>
+      </form>
+
+      <form id="membership-request-form">
+        <label for="request-group-id">شناسه گروه برای درخواست عضویت</label>
+        <input id="request-group-id" class="code-input" type="text" maxlength="36" placeholder="شناسه گروه را از مدیر دریافت کنید" required>
+        <button id="send-request-button" type="submit">ارسال درخواست عضویت</button>
+        <p id="membership-request-message" class="message" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="panel" id="group-management-tools" hidden aria-labelledby="group-management-title">
+      <h2 id="group-management-title">مدیریت عضویت گروه</h2>
+      <p class="hint">فقط مدیر اصلی و معاون فعال اجازه صدور دعوت و بررسی درخواست‌های عضویت را دارند.</p>
+      <form id="create-invite-form">
+        <label for="managed-group-id">شناسه گروه</label>
+        <input id="managed-group-id" class="code-input" type="text" maxlength="36" placeholder="شناسه گروه" required>
+        <label for="invited-eitaa-user-id">شناسه حساب ایتای فرد دعوت‌شونده</label>
+        <input id="invited-eitaa-user-id" type="text" maxlength="128" autocomplete="off" placeholder="شناسه ایتای فرد موردنظر" required>
+        <button id="create-invite-button" type="submit">صدور کد دعوت اختصاصی</button>
+        <p id="create-invite-message" class="message" aria-live="polite"></p>
+      </form>
+
+      <div id="invite-result" class="token-result" hidden>
+        <p>این کد فقط برای حساب تعیین‌شده معتبر است و پس از یک‌بار استفاده باطل می‌شود. اعتبار: ۷ روز.</p>
+        <input id="issued-invite-token" class="code-input" type="text" readonly aria-label="کد دعوت صادرشده">
+        <button id="copy-invite-token" type="button">کپی کد دعوت</button>
+      </div>
+
+      <div>
+        <button id="load-requests-button" class="secondary" type="button">نمایش درخواست‌های عضویت</button>
+        <p id="request-list-message" class="message" aria-live="polite"></p>
+        <div id="pending-request-list" class="request-list"></div>
+      </div>
+    </section>
+
+    <p class="footnote">توکن ورود فقط در حافظه همین صفحه نگهداری می‌شود. دعوت‌ها به حساب مشخص ایتا متصل و یک‌بارمصرف هستند.</p>
   </main>
   <script src="./app.js" defer></script>
 </body>
