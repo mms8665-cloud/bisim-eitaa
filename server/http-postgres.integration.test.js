@@ -1,0 +1,237 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import { fileURLToPath } from "node:url";
+import { createDatabasePool } from "./database.js";
+import { runMigrations } from "./migrations-runner.js";
+
+const enabled = Boolean(process.env.DATABASE_URL);
+const serverDirectory = fileURLToPath(new URL("./", import.meta.url));
+const appToken = "test-only-eitaa-http-integration-token";
+
+function createSignedInitData(user) {
+  const fields = new URLSearchParams({
+    auth_date: String(Math.floor(Date.now() / 1000)),
+    user: JSON.stringify(user),
+    query_id: "http-integration-query"
+  });
+  const pairs = [...fields.entries()]
+    .sort(([keyA], [keyB]) => keyA < keyB ? -1 : keyA > keyB ? 1 : 0)
+    .map(([key, value]) => `${key}=${value}`);
+  const secretKey = crypto.createHmac("sha256", "WebAppData").update(appToken).digest();
+  const hash = crypto.createHmac("sha256", secretKey).update(pairs.join("\n")).digest("hex");
+  fields.set("hash", hash);
+  return fields.toString();
+}
+
+async function getFreePort() {
+  const probe = net.createServer();
+  await new Promise((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = probe.address();
+  await new Promise((resolve, reject) => {
+    probe.close((error) => error ? reject(error) : resolve());
+  });
+  return port;
+}
+
+test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", {
+  skip: !enabled
+}, async (t) => {
+  const databaseUrl = process.env.DATABASE_URL;
+  const pool = await createDatabasePool({ databaseUrl, sslMode: "disable" });
+  const userId = `it-http-${crypto.randomUUID()}`;
+  const user = { id: userId, first_name: "HTTP Integration", username: "http_test" };
+  let child;
+  let groupId;
+  let sessionToken;
+  let baseUrl;
+
+  try {
+    await runMigrations(pool);
+    const port = await getFreePort();
+    baseUrl = `http://127.0.0.1:${port}`;
+    child = spawn(process.execPath, ["server.js"], {
+      cwd: serverDirectory,
+      env: {
+        ...process.env,
+        PORT: String(port),
+        EITAA_APP_TOKEN: appToken,
+        DATABASE_URL: databaseUrl,
+        DATABASE_SSL: "disable",
+        ALLOWED_ORIGINS: "https://mms8665-cloud.github.io"
+      },
+      stdio: "ignore"
+    });
+
+    let ready = false;
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      if (child.exitCode !== null) throw new Error("HTTP integration server exited before becoming ready");
+      try {
+        const response = await fetch(`${baseUrl}/health/ready`);
+        if (response.status === 200) {
+          ready = true;
+          break;
+        }
+      } catch {}
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "HTTP integration server should become database-ready");
+
+    await t.test("valid signed Eitaa initData creates a persistent session", async () => {
+      const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: createSignedInitData(user) })
+      });
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.ok, true);
+      assert.equal(body.authenticated, true);
+      assert.deepEqual(body.user, {
+        id: userId,
+        firstName: user.first_name,
+        username: user.username
+      });
+      assert.match(body.session.token, /^[A-Za-z0-9_-]{43}$/);
+      assert.equal(body.session.expiresIn, 7 * 24 * 60 * 60);
+      sessionToken = body.session.token;
+
+      const tokenHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+      const stored = await pool.query(
+        "SELECT token_hash FROM user_sessions WHERE token_hash = $1",
+        [tokenHash]
+      );
+      assert.equal(stored.rowCount, 1);
+      assert.notEqual(stored.rows[0].token_hash, sessionToken);
+    });
+
+    await t.test("session profile returns only the authenticated account", async () => {
+      const response = await fetch(`${baseUrl}/api/v1/me`, {
+        headers: { Authorization: `Bearer ${sessionToken}` }
+      });
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.ok, true);
+      assert.equal(body.user.id, userId);
+      assert.equal(body.user.firstName, user.first_name);
+    });
+
+    await t.test("group creation, lookup, and active roster work through HTTP", async () => {
+      const response = await fetch(`${baseUrl}/api/v1/groups`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`
+        },
+        body: JSON.stringify({
+          name: "HTTP integration group",
+          category: "factory",
+          visibility: "private"
+        })
+      });
+      assert.equal(response.status, 201);
+      const body = await response.json();
+      assert.equal(body.ok, true);
+      assert.equal(body.group.name, "HTTP integration group");
+      assert.equal(body.group.createdBy, userId);
+      assert.equal(body.group.ownerId, userId);
+      groupId = body.group.id;
+
+      const mine = await fetch(`${baseUrl}/api/v1/groups/mine`, {
+        headers: { Authorization: `Bearer ${sessionToken}` }
+      });
+      assert.equal(mine.status, 200);
+      const mineBody = await mine.json();
+      assert.equal(mineBody.group.id, groupId);
+
+      const roster = await fetch(`${baseUrl}/api/v1/groups/${groupId}/members`, {
+        headers: { Authorization: `Bearer ${sessionToken}` }
+      });
+      assert.equal(roster.status, 200);
+      const rosterBody = await roster.json();
+      assert.equal(rosterBody.roster.activeMembers, 1);
+      assert.equal(rosterBody.roster.members[0].eitaaUserId, userId);
+      assert.equal(rosterBody.roster.members[0].role, "owner");
+    });
+
+    await t.test("one-group limit and caller-supplied identity fields are enforced", async () => {
+      const secondGroup = await fetch(`${baseUrl}/api/v1/groups`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`
+        },
+        body: JSON.stringify({
+          name: "Second group",
+          category: "factory",
+          visibility: "private"
+        })
+      });
+      assert.equal(secondGroup.status, 409);
+      assert.deepEqual(await secondGroup.json(), {
+        ok: false,
+        error: "group_creation_limit_reached"
+      });
+
+      const forged = await fetch(`${baseUrl}/api/v1/groups`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`
+        },
+        body: JSON.stringify({
+          name: "Forged group",
+          category: "factory",
+          visibility: "private",
+          ownerId: "another-account"
+        })
+      });
+      assert.equal(forged.status, 400);
+      assert.deepEqual(await forged.json(), {
+        ok: false,
+        error: "invalid_group_data"
+      });
+    });
+
+    await t.test("logout revokes the session and subsequent profile access is denied", async () => {
+      const logout = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${sessionToken}` }
+      });
+      assert.equal(logout.status, 200);
+      assert.deepEqual(await logout.json(), { ok: true, loggedOut: true });
+
+      const profile = await fetch(`${baseUrl}/api/v1/me`, {
+        headers: { Authorization: `Bearer ${sessionToken}` }
+      });
+      assert.equal(profile.status, 401);
+      assert.deepEqual(await profile.json(), {
+        ok: false,
+        error: "session_invalid_or_expired"
+      });
+
+      const tokenHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
+      const stored = await pool.query(
+        "SELECT revoked_at FROM user_sessions WHERE token_hash = $1",
+        [tokenHash]
+      );
+      assert.ok(stored.rows[0]?.revoked_at);
+    });
+  } finally {
+    if (child && child.exitCode === null) {
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGTERM");
+      await exited;
+    }
+    if (groupId) {
+      await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    }
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [userId]).catch(() => {});
+    await pool.end();
+  }
+});
