@@ -170,6 +170,44 @@ export async function manageGroupMember(pool, input) {
   }
 }
 
+
+/**
+ * Lists removed (not banned) accounts for active group owners and deputies.
+ * Authorization is enforced in the same query that reads account details.
+ */
+export async function listRemovedGroupMembers(pool, input) {
+  if (!pool || typeof pool.query !== "function") {
+    throw new MemberManagementError("database_not_configured");
+  }
+  const actorId = normalizeUser(input?.authenticatedUser);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const result = await pool.query(
+    `SELECT gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
+     FROM group_memberships gm
+     JOIN users u ON u.eitaa_user_id = gm.eitaa_user_id
+     JOIN groups g ON g.id = gm.group_id
+     JOIN group_memberships actor
+       ON actor.group_id = g.id
+      AND actor.eitaa_user_id = $2
+      AND actor.role IN ('owner', 'deputy')
+      AND actor.status = 'active'
+     WHERE gm.group_id = $1
+       AND g.status = 'active'
+       AND gm.status = 'removed'
+     ORDER BY gm.updated_at DESC, gm.eitaa_user_id ASC`,
+    [groupId, actorId]
+  );
+  return {
+    groupId,
+    members: result.rows.map(row => ({
+      eitaaUserId: row.eitaa_user_id,
+      firstName: row.first_name,
+      username: row.username,
+      removedAt: row.updated_at
+    }))
+  };
+}
+
 /**
  * Lists banned accounts only for the active group owner.
  * The authorization predicate is part of the same SQL statement that
