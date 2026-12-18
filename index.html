@@ -128,6 +128,14 @@
         <button id="send-request-button" type="submit">ارسال درخواست عضویت</button>
         <p id="membership-request-message" class="message" aria-live="polite"></p>
       </form>
+
+      <form id="load-members-form">
+        <label for="member-group-id">شناسه گروه برای مشاهده اعضا</label>
+        <input id="member-group-id" class="code-input" type="text" maxlength="36" placeholder="شناسه گروهی که عضو آن هستید" required>
+        <button id="load-members-button" class="secondary" type="submit">نمایش اعضای گروه</button>
+        <p id="group-member-message" class="message" aria-live="polite"></p>
+      </form>
+      <div id="group-member-list" class="request-list" aria-live="polite"></div>
     </section>
 
     <section class="panel" id="group-management-tools" hidden aria-labelledby="group-management-title">
