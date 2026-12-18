@@ -22,6 +22,11 @@
   const requestGroupIdInput = document.getElementById("request-group-id");
   const sendRequestButton = document.getElementById("send-request-button");
   const membershipRequestMessage = document.getElementById("membership-request-message");
+  const loadMembersForm = document.getElementById("load-members-form");
+  const memberGroupIdInput = document.getElementById("member-group-id");
+  const loadMembersButton = document.getElementById("load-members-button");
+  const groupMemberMessage = document.getElementById("group-member-message");
+  const groupMemberList = document.getElementById("group-member-list");
 
   const managementTools = document.getElementById("group-management-tools");
   const managedGroupIdInput = document.getElementById("managed-group-id");
@@ -178,6 +183,7 @@
     form.hidden = true;
     fields.disabled = true;
     managedGroupIdInput.value = group.id || "";
+    memberGroupIdInput.value = group.id || "";
     setMessage(formMessage, "این حساب قبلاً گروه خود را ایجاد کرده است.");
   }
 
@@ -254,6 +260,7 @@
 
       renderExistingGroup(result.group);
       show("گروه با موفقیت ایجاد شد", "گروه شما ذخیره شد و از دفعات بعد نیز در همین بخش نمایش داده می‌شود.");
+      await loadGroupMembers();
     } catch {
       setMessage(formMessage, "ارتباط با سرور برقرار نشد. پس از بررسی اتصال دوباره تلاش کنید.");
     } finally {
@@ -300,14 +307,83 @@
       }
 
       inviteTokenInput.value = "";
+      memberGroupIdInput.value = result.membership.groupId || "";
       setMessage(inviteAcceptMessage,
         "با موفقیت به گروه «" + (result.membership.groupName || "گروه") + "» پیوستید.");
       show("عضویت با دعوت انجام شد", "حساب ایتای شما به گروه دعوت‌کننده اضافه شد.");
+      await loadGroupMembers();
     } catch {
       setMessage(inviteAcceptMessage, "ارتباط با سرور برقرار نشد.");
     } finally {
       inviteAcceptButton.disabled = false;
       inviteAcceptButton.textContent = "پذیرش دعوت و عضویت";
+    }
+  }
+
+  function renderGroupMembers(roster) {
+    const roleLabels = {
+      owner: "مدیر اصلی",
+      deputy: "معاون",
+      member: "عضو"
+    };
+    groupMemberList.replaceChildren();
+
+    const heading = document.createElement("h3");
+    heading.textContent = roster.groupName + " — اعضا";
+    groupMemberList.append(heading);
+
+    const summary = document.createElement("p");
+    summary.textContent = roster.activeMembers + " عضو فعال از ظرفیت " + roster.maxMembers;
+    groupMemberList.append(summary);
+
+    for (const member of roster.members) {
+      const item = document.createElement("article");
+      item.className = "request-item";
+
+      const name = document.createElement("h3");
+      name.textContent = member.firstName || member.username || "کاربر ایتا";
+      const identity = document.createElement("p");
+      identity.textContent = "شناسه ایتا: " + member.eitaaUserId;
+      const role = document.createElement("p");
+      role.textContent = "سمت: " + (roleLabels[member.role] || "عضو");
+      item.append(name, identity, role);
+      groupMemberList.append(item);
+    }
+  }
+
+  async function loadGroupMembers(event) {
+    if (event) event.preventDefault();
+    if (!sessionToken) return;
+
+    const groupId = memberGroupIdInput.value.trim();
+    if (!groupId) {
+      setMessage(groupMemberMessage, "شناسه گروه را وارد کنید.");
+      return;
+    }
+
+    loadMembersButton.disabled = true;
+    setMessage(groupMemberMessage, "در حال دریافت فهرست اعضا…");
+    groupMemberList.replaceChildren();
+
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/members",
+        { method: "GET" }
+      );
+      if (!response.ok || !result.ok || !result.roster) {
+        setMessage(groupMemberMessage,
+          response.status === 404
+            ? "گروه پیدا نشد یا حساب شما عضو فعال آن نیست."
+            : "دریافت فهرست اعضا انجام نشد؛ اتصال سرور را بررسی کنید.");
+        return;
+      }
+
+      renderGroupMembers(result.roster);
+      setMessage(groupMemberMessage, "فهرست اعضا به‌روزرسانی شد.");
+    } catch {
+      setMessage(groupMemberMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      loadMembersButton.disabled = false;
     }
   }
 
@@ -567,6 +643,7 @@
   form.addEventListener("submit", createGroup);
   inviteAcceptForm.addEventListener("submit", acceptInvite);
   membershipRequestForm.addEventListener("submit", sendMembershipRequest);
+  loadMembersForm.addEventListener("submit", loadGroupMembers);
   createInviteForm.addEventListener("submit", createInvite);
   document.getElementById("copy-account-id").addEventListener("click", () =>
     copyText(currentEitaaUserId, inviteAcceptMessage));
