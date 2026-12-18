@@ -174,6 +174,138 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       assert.equal(rosterBody.roster.members[0].role, "owner");
     });
 
+    await t.test("membership requests enforce HTTP authentication, permissions, and approval", async () => {
+      const applicantId = `it-http-applicant-${crypto.randomUUID()}`;
+      const applicant = {
+        id: applicantId,
+        first_name: "HTTP Applicant",
+        username: "http_applicant"
+      };
+
+      const endpoint = `${baseUrl}/api/v1/groups/${groupId}/requests`;
+      const missingAuth = await fetch(endpoint, { method: "POST" });
+      assert.equal(missingAuth.status, 401);
+      assert.deepEqual(await missingAuth.json(), {
+        ok: false,
+        error: "session_required"
+      });
+
+      const invalidAuth = await fetch(endpoint, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${"A".repeat(43)}` }
+      });
+      assert.equal(invalidAuth.status, 401);
+      assert.deepEqual(await invalidAuth.json(), {
+        ok: false,
+        error: "session_invalid_or_expired"
+      });
+
+      const invalidGroup = await fetch(`${baseUrl}/api/v1/groups/not-a-uuid/requests`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${sessionToken}` }
+      });
+      assert.equal(invalidGroup.status, 400);
+      assert.deepEqual(await invalidGroup.json(), {
+        ok: false,
+        error: "invalid_group_id"
+      });
+
+      const login = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: createSignedInitData(applicant) })
+      });
+      assert.equal(login.status, 200);
+      const loginBody = await login.json();
+      const applicantToken = loginBody.session.token;
+
+      try {
+        const created = await fetch(endpoint, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${applicantToken}` }
+        });
+        assert.equal(created.status, 201);
+        const createdBody = await created.json();
+        assert.equal(createdBody.ok, true);
+        assert.equal(createdBody.request.status, "pending");
+        const requestId = createdBody.request.id;
+
+        const duplicate = await fetch(endpoint, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${applicantToken}` }
+        });
+        assert.equal(duplicate.status, 200);
+        const duplicateBody = await duplicate.json();
+        assert.equal(duplicateBody.request.id, requestId);
+        assert.equal(duplicateBody.request.alreadyPending, true);
+
+        const applicantList = await fetch(endpoint, {
+          headers: { Authorization: `Bearer ${applicantToken}` }
+        });
+        assert.equal(applicantList.status, 403);
+        assert.deepEqual(await applicantList.json(), {
+          ok: false,
+          error: "request_permission_denied"
+        });
+
+        const ownerList = await fetch(endpoint, {
+          headers: { Authorization: `Bearer ${sessionToken}` }
+        });
+        assert.equal(ownerList.status, 200);
+        const ownerListBody = await ownerList.json();
+        assert.equal(ownerListBody.ok, true);
+        assert.equal(ownerListBody.requests.length, 1);
+        assert.equal(ownerListBody.requests[0].id, requestId);
+        assert.equal(ownerListBody.requests[0].eitaaUserId, applicantId);
+
+        const forbiddenDecision = await fetch(
+          `${baseUrl}/api/v1/groups/${groupId}/requests/${requestId}/decision`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${applicantToken}`
+            },
+            body: JSON.stringify({ decision: "approve" })
+          }
+        );
+        assert.equal(forbiddenDecision.status, 403);
+        assert.deepEqual(await forbiddenDecision.json(), {
+          ok: false,
+          error: "request_permission_denied"
+        });
+
+        const approved = await fetch(
+          `${baseUrl}/api/v1/groups/${groupId}/requests/${requestId}/decision`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${sessionToken}`
+            },
+            body: JSON.stringify({ decision: "approve" })
+          }
+        );
+        assert.equal(approved.status, 200);
+        const approvedBody = await approved.json();
+        assert.equal(approvedBody.ok, true);
+        assert.equal(approvedBody.request.status, "approved");
+        assert.equal(approvedBody.request.memberAdded, true);
+
+        const roster = await fetch(`${baseUrl}/api/v1/groups/${groupId}/members`, {
+          headers: { Authorization: `Bearer ${sessionToken}` }
+        });
+        assert.equal(roster.status, 200);
+        const rosterBody = await roster.json();
+        assert.equal(rosterBody.roster.activeMembers, 2);
+        assert.ok(rosterBody.roster.members.some(
+          (member) => member.eitaaUserId === applicantId && member.role === "member"
+        ));
+      } finally {
+        await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [applicantId]);
+      }
+    });
+
     await t.test("one-group limit and caller-supplied identity fields are enforced", async () => {
       const secondGroup = await fetch(`${baseUrl}/api/v1/groups`, {
         method: "POST",
