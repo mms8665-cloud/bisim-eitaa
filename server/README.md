@@ -34,7 +34,8 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 
 ### Groups and membership
 
-- `GET /api/v1/groups/discover?q=<text>`: lists at most 20 active public groups; optional name search is limited to 60 characters. Private and approval-only groups are excluded, and member identities are never returned.\n- `GET /api/v1/groups/mine`: returns the group created by the authenticated account, or `null`.
+- `GET /api/v1/groups/discover?q=<text>`: lists at most 20 active public groups; optional name search is limited to 60 characters. Private and approval-only groups are excluded, and member identities are never returned.
+- `GET /api/v1/groups/mine`: returns the group created by the authenticated account, or `null`.
 - `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Accepts only `name`, `category`, and `visibility`; the owner membership and group record are committed in one transaction.
 - `GET /api/v1/groups/:groupId/members`: returns the active roster to an authenticated active member.
 - `POST /api/v1/groups/:groupId/requests`: creates a membership request for approval/public groups. Private groups remain invite-only.
