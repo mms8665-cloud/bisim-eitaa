@@ -131,7 +131,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         body: JSON.stringify({
           name: "HTTP integration group",
           category: "factory",
-          visibility: "private"
+          visibility: "public"
         })
       });
       assert.equal(response.status, 201);
@@ -148,6 +148,21 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       assert.equal(mine.status, 200);
       const mineBody = await mine.json();
       assert.equal(mineBody.group.id, groupId);
+
+      const discovery = await fetch(`${baseUrl}/api/v1/groups/discover?q=integration`);
+      assert.equal(discovery.status, 200);
+      const discoveryBody = await discovery.json();
+      assert.equal(discoveryBody.ok, true);
+      assert.deepEqual(discoveryBody.groups, [{
+        id: groupId,
+        name: "HTTP integration group",
+        category: "factory",
+        activeMembers: 1,
+        maxMembers: 20,
+        createdAt: discoveryBody.groups[0].createdAt
+      }]);
+      assert.equal(Object.hasOwn(discoveryBody.groups[0], "createdBy"), false);
+      assert.equal(Object.hasOwn(discoveryBody.groups[0], "ownerId"), false);
 
       const roster = await fetch(`${baseUrl}/api/v1/groups/${groupId}/members`, {
         headers: { Authorization: `Bearer ${sessionToken}` }
