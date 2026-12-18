@@ -167,7 +167,7 @@ test("owner approval adds the requester as a normal group member", async () => {
   });
   assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_memberships")));
   assert.ok(pool.calls.some((call) => call.sql.startsWith("UPDATE group_membership_requests")));
-  assert.ok(pool.calls.some((call) => call.sql.includes("'membership_request_approved'")));
+  assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_audit_log") && call.values.includes("membership_request_approved")));
   assert.ok(pool.calls.some((call) => call.sql === "COMMIT"));
 });
 
@@ -182,7 +182,7 @@ test("manager rejection records the decision without adding a member", async () 
   assert.equal(result.status, "rejected");
   assert.equal(result.memberAdded, false);
   assert.equal(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_memberships")), false);
-  assert.ok(pool.calls.some((call) => call.sql.includes("'membership_request_rejected'")));
+  assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_audit_log") && call.values.includes("membership_request_rejected")));
 });
 
 test("membership request approval rejects banned users and full groups", async () => {
