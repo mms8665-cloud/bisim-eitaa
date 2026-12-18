@@ -4,6 +4,8 @@ import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
 import { leaveGroup, listRemovedGroupMembers, listBannedGroupMembers, MemberManagementError } from "./member-management-repository.js";
+import { listActiveGroupMembers } from "./group-members-repository.js";
+import { listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -105,12 +107,13 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
   const secondDeputyId = `it-deputy2-${randomUUID()}`;
   const ordinaryId = `it-ordinary-${randomUUID()}`;
   const removedId = `it-removed-${randomUUID()}`;
+  const requesterId = `it-requester-${randomUUID()}`;
 
   try {
     await runMigrations(pool);
     await pool.query(
-      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Integration Owner'), ($2, 'Integration Deputy'), ($3, 'Integration Deputy Two'), ($4, 'Integration Ordinary'), ($5, 'Integration Removed')",
-      [ownerId, deputyId, secondDeputyId, ordinaryId, removedId]
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Integration Owner'), ($2, 'Integration Deputy'), ($3, 'Integration Deputy Two'), ($4, 'Integration Ordinary'), ($5, 'Integration Removed'), ($6, 'Integration Requester')",
+      [ownerId, deputyId, secondDeputyId, ordinaryId, removedId, requesterId]
     );
     await pool.query(
       `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
@@ -126,9 +129,42 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
               ($1, $6, 'member', 'removed')`,
       [groupId, ownerId, deputyId, secondDeputyId, ordinaryId, removedId]
     );
+    const pendingRequest = await pool.query(
+      "INSERT INTO group_membership_requests (group_id, eitaa_user_id) VALUES ($1, $2) RETURNING id",
+      [groupId, requesterId]
+    );
 
     const { manageGroupMember, MemberManagementError } =
       await import("./member-management-repository.js");
+
+    const activeRoster = await listActiveGroupMembers(pool, {
+      groupId, authenticatedUser: { id: ownerId }
+    });
+    assert.equal(activeRoster.activeMembers, 4);
+    assert.deepEqual(activeRoster.members.map(member => member.eitaaUserId).sort(),
+      [ownerId, deputyId, secondDeputyId, ordinaryId].sort());
+    assert.equal(await listActiveGroupMembers(pool, {
+      groupId, authenticatedUser: { id: removedId }
+    }), null);
+    assert.equal(await listActiveGroupMembers(pool, {
+      groupId, authenticatedUser: { id: requesterId }
+    }), null);
+
+    const ownerRequests = await listPendingMembershipRequests(pool, {
+      groupId, authenticatedUser: { id: ownerId }
+    });
+    assert.deepEqual(ownerRequests.map(request => request.id), [pendingRequest.rows[0].id]);
+    const deputyRequests = await listPendingMembershipRequests(pool, {
+      groupId, authenticatedUser: { id: secondDeputyId }
+    });
+    assert.deepEqual(deputyRequests.map(request => request.id), [pendingRequest.rows[0].id]);
+    await assert.rejects(
+      listPendingMembershipRequests(pool, {
+        groupId, authenticatedUser: { id: ordinaryId }
+      }),
+      error => error instanceof MembershipRequestError &&
+        error.code === "request_permission_denied"
+    );
 
     const removedSeed = await pool.query(
       "SELECT eitaa_user_id, status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
@@ -201,6 +237,9 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       [groupId, ordinaryId]
     );
     assert.deepEqual(ordinary.rows[0], { role: "member", status: "banned" });
+    assert.equal(await listActiveGroupMembers(pool, {
+      groupId, authenticatedUser: { id: ordinaryId }
+    }), null);
 
     const transfer = await manageGroupMember(pool, {
       groupId, authenticatedUser: { id: ownerId },
@@ -237,7 +276,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
-      [[ownerId, deputyId, secondDeputyId, ordinaryId, removedId]]
+      [[ownerId, deputyId, secondDeputyId, ordinaryId, removedId, requesterId]]
     ).catch(() => {});
     await pool.end();
   }
