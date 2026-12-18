@@ -25,9 +25,26 @@ jobs:
     strategy:
       matrix:
         node-version: [20, 22]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bisim_eitaa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bisim_eitaa_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: server
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/bisim_eitaa_test
+      DATABASE_SSL: disable
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,5 +58,5 @@ jobs:
         run: node --check ../app.js
       - name: Check server syntax
         run: npm run check
-      - name: Run backend tests
+      - name: Run backend and PostgreSQL integration tests
         run: npm test
