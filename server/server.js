@@ -4,6 +4,7 @@ import { checkDatabase, createDatabasePool } from "./database.js";
 import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
 import { createGroupInDatabase, findGroupCreatedByUser, GroupPersistenceError } from "./groups-repository.js";
 import { acceptGroupInvite, createGroupInvite, GroupInviteError } from "./invites-repository.js";
+import { createMembershipRequest, decideMembershipRequest, listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -231,6 +232,117 @@ const server = http.createServer(async (request, response) => {
         return sendJson(response, status, { ok: false, error: code });
       }
       return sendJson(response, 503, { ok: false, error: "invite_acceptance_failed" });
+    }
+  }
+
+  const membershipDecisionMatch = /^\\/api\\/v1\\/groups\\/([^/]+)\\/requests\\/([^/]+)\\/decision$/.exec(requestPath);
+  if (membershipDecisionMatch) {
+    if (request.method !== "POST") {
+      return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+
+    let user;
+    try {
+      user = await findSessionUser(databasePool, token);
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+    if (!user) {
+      return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    }
+
+    let body;
+    try { body = await readJson(request); }
+    catch (error) {
+      const tooLarge = error.message === "body_too_large";
+      return sendJson(response, tooLarge ? 413 : 400, {
+        ok: false, error: tooLarge ? "body_too_large" : "invalid_json"
+      });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).length !== 1 || !Object.hasOwn(body, "decision")) {
+      return sendJson(response, 400, { ok: false, error: "invalid_request_decision" });
+    }
+
+    try {
+      const result = await decideMembershipRequest(databasePool, {
+        groupId: membershipDecisionMatch[1],
+        requestId: membershipDecisionMatch[2],
+        decision: body.decision,
+        authenticatedUser: user
+      });
+      return sendJson(response, 200, { ok: true, request: result });
+    } catch (error) {
+      if (error instanceof MembershipRequestError) {
+        const code = error.code;
+        const status = [
+          "invalid_group_id", "invalid_request_id", "invalid_request_decision"
+        ].includes(code) ? 400 :
+          ["request_permission_denied", "member_banned"].includes(code) ? 403 :
+          ["group_not_found", "request_not_found"].includes(code) ? 404 :
+          ["group_not_active", "request_already_decided", "group_full"].includes(code) ? 409 :
+          503;
+        return sendJson(response, status, { ok: false, error: code });
+      }
+      return sendJson(response, 503, { ok: false, error: "membership_request_decision_failed" });
+    }
+  }
+
+  const membershipRequestsMatch = /^\\/api\\/v1\\/groups\\/([^/]+)\\/requests$/.exec(requestPath);
+  if (membershipRequestsMatch) {
+    if (request.method !== "GET" && request.method !== "POST") {
+      return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+
+    let user;
+    try {
+      user = await findSessionUser(databasePool, token);
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+    if (!user) {
+      return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    }
+
+    try {
+      if (request.method === "GET") {
+        const requests = await listPendingMembershipRequests(databasePool, {
+          groupId: membershipRequestsMatch[1],
+          authenticatedUser: user
+        });
+        return sendJson(response, 200, { ok: true, requests });
+      }
+
+      const result = await createMembershipRequest(databasePool, {
+        groupId: membershipRequestsMatch[1],
+        authenticatedUser: user
+      });
+      return sendJson(response, result.alreadyPending ? 200 : 201, {
+        ok: true,
+        request: result
+      });
+    } catch (error) {
+      if (error instanceof MembershipRequestError) {
+        const code = error.code;
+        const status = ["invalid_group_id"].includes(code) ? 400 :
+          ["request_permission_denied", "member_banned"].includes(code) ? 403 :
+          code === "group_not_found" ? 404 :
+          ["group_not_active", "group_not_open_for_requests",
+            "already_member", "group_full"].includes(code) ? 409 :
+          503;
+        return sendJson(response, status, { ok: false, error: code });
+      }
+      return sendJson(response, 503, { ok: false, error: "membership_request_failed" });
     }
   }
 
