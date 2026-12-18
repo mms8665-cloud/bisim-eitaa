@@ -163,6 +163,12 @@ test("accepts a valid invitation only for the target account and records the joi
   });
   assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_memberships")));
   assert.ok(pool.calls.some((call) => call.sql.startsWith("UPDATE group_invites SET used_at")));
+  assert.ok(pool.calls.some((call) =>
+    call.sql.startsWith("UPDATE group_membership_requests") &&
+    call.values[0] === GROUP_ID &&
+    call.values[1] === TARGET.id &&
+    call.values[2] === TARGET.id
+  ));
   assert.ok(pool.calls.some((call) => call.sql.includes("'invite_accepted'")));
   assert.ok(pool.calls.some((call) => call.sql === "COMMIT"));
   assert.equal(pool.calls.at(-1).sql, "RELEASE");
