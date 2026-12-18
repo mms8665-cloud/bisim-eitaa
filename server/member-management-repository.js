@@ -169,3 +169,42 @@ export async function manageGroupMember(pool, input) {
     client.release();
   }
 }
+
+/**
+ * Lists banned accounts only for the active group owner.
+ * The authorization predicate is part of the same SQL statement that
+ * retrieves the roster, so non-owners receive no account information.
+ */
+export async function listBannedGroupMembers(pool, input) {
+  if (!pool || typeof pool.query !== "function") {
+    throw new MemberManagementError("database_not_configured");
+  }
+  const actorId = normalizeUser(input?.authenticatedUser);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const result = await pool.query(
+    `SELECT gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
+     FROM group_memberships gm
+     JOIN users u ON u.eitaa_user_id = gm.eitaa_user_id
+     JOIN groups g ON g.id = gm.group_id
+     JOIN group_memberships actor
+       ON actor.group_id = g.id
+      AND actor.eitaa_user_id = $2
+      AND actor.role = 'owner'
+      AND actor.status = 'active'
+     WHERE gm.group_id = $1
+       AND g.owner_id = $2
+       AND g.status = 'active'
+       AND gm.status = 'banned'
+     ORDER BY gm.updated_at DESC, gm.eitaa_user_id ASC`,
+    [groupId, actorId]
+  );
+  return {
+    groupId,
+    members: result.rows.map(row => ({
+      eitaaUserId: row.eitaa_user_id,
+      firstName: row.first_name,
+      username: row.username,
+      bannedAt: row.updated_at
+    }))
+  };
+}
