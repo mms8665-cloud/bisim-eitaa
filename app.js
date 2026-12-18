@@ -109,7 +109,13 @@
 
       if (result.group) {
         renderExistingGroup(result.group);
-        show("گروه شما آماده است", "اطلاعات گروه از سرور دریافت شد.");
+        const stateLabels = { active: "فعال", suspended: "معلق", deleted: "حذف‌شده" };
+        if (result.group.status === "active") {
+          show("گروه شما آماده است", "اطلاعات گروه از سرور دریافت شد.");
+        } else {
+          show("وضعیت گروه: " + (stateLabels[result.group.status] || "نامشخص"),
+            "این حساب قبلاً گروه خود را ایجاد کرده است؛ وضعیت فعلی را از مدیر سامانه پیگیری کنید.");
+        }
       } else {
         existingGroup.hidden = true;
         form.hidden = false;
