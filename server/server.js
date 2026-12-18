@@ -3,6 +3,7 @@ import { validateEitaaInitData } from "./auth.js";
 import { checkDatabase, createDatabasePool } from "./database.js";
 import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
 import { createGroupInDatabase, findGroupCreatedByUser, GroupPersistenceError } from "./groups-repository.js";
+import { acceptGroupInvite, createGroupInvite, GroupInviteError } from "./invites-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -116,6 +117,120 @@ const server = http.createServer(async (request, response) => {
       });
     } catch {
       return sendJson(response, 503, { ok: false, error: "session_creation_failed" });
+    }
+  }
+
+  const requestPath = (request.url || "/").split("?")[0];
+  const inviteCreateMatch = /^\\/api\\/v1\\/groups\\/([^/]+)\\/invites$/.exec(requestPath);
+
+  if (inviteCreateMatch) {
+    if (request.method !== "POST") {
+      return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+
+    let user;
+    try {
+      user = await findSessionUser(databasePool, token);
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+    if (!user) {
+      return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    }
+
+    let body;
+    try { body = await readJson(request); }
+    catch (error) {
+      const tooLarge = error.message === "body_too_large";
+      return sendJson(response, tooLarge ? 413 : 400, {
+        ok: false, error: tooLarge ? "body_too_large" : "invalid_json"
+      });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).length !== 1 ||
+        !Object.hasOwn(body, "invitedEitaaUserId")) {
+      return sendJson(response, 400, { ok: false, error: "invalid_invite_data" });
+    }
+
+    try {
+      const invitation = await createGroupInvite(databasePool, {
+        groupId: inviteCreateMatch[1],
+        authenticatedUser: user,
+        invitedEitaaUserId: body.invitedEitaaUserId
+      });
+      return sendJson(response, 201, { ok: true, invitation });
+    } catch (error) {
+      if (error instanceof GroupInviteError) {
+        const code = error.code;
+        const status = [
+          "invalid_group_id", "invalid_invited_user_id", "cannot_invite_self"
+        ].includes(code) ? 400 :
+          ["invite_permission_denied", "member_banned"].includes(code) ? 403 :
+          code === "group_not_found" ? 404 :
+          ["group_not_active", "already_member"].includes(code) ? 409 :
+          code === "database_not_configured" ? 503 : 503;
+        return sendJson(response, status, { ok: false, error: code });
+      }
+      return sendJson(response, 503, { ok: false, error: "invite_creation_failed" });
+    }
+  }
+
+  if (requestPath === "/api/v1/invites/accept") {
+    if (request.method !== "POST") {
+      return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+
+    let user;
+    try {
+      user = await findSessionUser(databasePool, token);
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+    if (!user) {
+      return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    }
+
+    let body;
+    try { body = await readJson(request); }
+    catch (error) {
+      const tooLarge = error.message === "body_too_large";
+      return sendJson(response, tooLarge ? 413 : 400, {
+        ok: false, error: tooLarge ? "body_too_large" : "invalid_json"
+      });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).length !== 1 || !Object.hasOwn(body, "token")) {
+      return sendJson(response, 400, { ok: false, error: "invalid_invite_data" });
+    }
+
+    try {
+      const membership = await acceptGroupInvite(databasePool, {
+        authenticatedUser: user,
+        token: body.token
+      });
+      return sendJson(response, 200, { ok: true, membership });
+    } catch (error) {
+      if (error instanceof GroupInviteError) {
+        const code = error.code;
+        const status = code === "invalid_invite_token" ? 400 :
+          ["invite_wrong_account", "member_banned"].includes(code) ? 403 :
+          code === "invite_not_found" ? 404 :
+          ["invite_already_used", "invite_expired", "group_not_active",
+            "already_member", "group_full"].includes(code) ? 409 :
+          code === "database_not_configured" ? 503 : 503;
+        return sendJson(response, status, { ok: false, error: code });
+      }
+      return sendJson(response, 503, { ok: false, error: "invite_acceptance_failed" });
     }
   }
 
@@ -238,7 +353,8 @@ const server = http.createServer(async (request, response) => {
   if (request.url === "/health" || request.url === "/health/ready" ||
       request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa" ||
       request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout" ||
-      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine") {
+      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine" ||
+      request.url === "/api/v1/invites/accept") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
   }
   if (request.method !== "GET" && request.method !== "POST") {
