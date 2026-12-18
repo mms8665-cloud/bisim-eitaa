@@ -174,6 +174,20 @@ test("accepts a valid invitation only for the target account and records the joi
   assert.equal(pool.calls.at(-1).sql, "RELEASE");
 });
 
+test("a removed account can rejoin through a fresh account-bound invitation", async () => {
+  const pool = acceptInvitePool({ membership: { status: "removed" } });
+  const result = await acceptGroupInvite(pool, { authenticatedUser: TARGET, token: TOKEN }, {
+    nowMs: Date.parse("2026-12-18T00:00:00.000Z")
+  });
+  assert.equal(result.joined, true);
+  const reactivation = pool.calls.find(call =>
+    call.sql.startsWith("INSERT INTO group_memberships"));
+  assert.ok(reactivation);
+  assert.match(reactivation.sql, /ON CONFLICT \(group_id, eitaa_user_id\) DO UPDATE/);
+  assert.match(reactivation.sql, /WHERE group_memberships\.status IN \('left', 'removed'\)/);
+  assert.ok(pool.calls.some(call => call.sql.startsWith("UPDATE group_invites SET used_at")));
+});
+
 test("a forwarded invitation is rejected for a different Eitaa account", async () => {
   const pool = acceptInvitePool();
   await assert.rejects(
