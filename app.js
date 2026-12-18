@@ -379,7 +379,8 @@
       demote_deputy: "سمت معاون از این حساب گرفته شود؟",
       transfer_owner: "مدیریت اصلی گروه به این معاون منتقل شود؟ پس از انتقال، شما معاون خواهید بود."
     };
-    if (!window.confirm(prompts[action] || "این تغییر انجام شود؟")) return;
+    if (!window.confirm(prompts[action] || "این تغییر انجام شود؟")) return false;
+    if (!sessionToken) return false;
     if (button) button.disabled = true;
     setMessage(groupMemberMessage, "در حال ثبت عملیات «" + labels[action] + "»…");
     try {
@@ -406,12 +407,14 @@
           target_not_deputy: "این حساب معاون گروه نیست."
         };
         setMessage(groupMemberMessage, messages[result.error] || "عملیات انجام نشد؛ وضعیت عضویت و مجوزها را بررسی کنید.");
-        return;
+        return false;
       }
       setMessage(groupMemberMessage, "عملیات «" + labels[action] + "» با موفقیت ثبت شد.");
       await loadGroupMembers();
+      return true;
     } catch {
       setMessage(groupMemberMessage, "ارتباط با سرور برقرار نشد؛ نتیجه عملیات را با تازه‌سازی فهرست بررسی کنید.");
+      return false;
     } finally {
       if (button) button.disabled = false;
     }
@@ -963,8 +966,8 @@
     const groupId = managedGroupIdInput.value.trim();
     const targetId = unbanMemberIdInput.value.trim();
     if (!groupId || !targetId) return;
-    await performMemberAction(groupId, targetId, "unban");
-    unbanMemberIdInput.value = "";
+    const succeeded = await performMemberAction(groupId, targetId, "unban");
+    if (succeeded) unbanMemberIdInput.value = "";
   });
 
   authenticate().catch(function () {
