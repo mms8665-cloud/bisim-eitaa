@@ -171,6 +171,22 @@ test("owner approval adds the requester as a normal group member", async () => {
   assert.ok(pool.calls.some((call) => call.sql === "COMMIT"));
 });
 
+test("approval reactivates a removed account as an ordinary member", async () => {
+  const pool = makePool({ member: { status: "removed" } });
+  const result = await decideMembershipRequest(pool, {
+    groupId: GROUP_ID,
+    requestId: REQUEST_ID,
+    decision: "approve",
+    authenticatedUser: OWNER
+  });
+  assert.equal(result.memberAdded, true);
+  const reactivation = pool.calls.find(call =>
+    call.sql.startsWith("INSERT INTO group_memberships"));
+  assert.ok(reactivation);
+  assert.match(reactivation.sql, /ON CONFLICT \(group_id, eitaa_user_id\) DO UPDATE/);
+  assert.match(reactivation.sql, /WHERE group_memberships\.status IN \('left', 'removed'\)/);
+});
+
 test("manager rejection records the decision without adding a member", async () => {
   const pool = makePool();
   const result = await decideMembershipRequest(pool, {
