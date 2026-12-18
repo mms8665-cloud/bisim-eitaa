@@ -7,6 +7,7 @@ import { leaveGroup, listRemovedGroupMembers, listBannedGroupMembers, MemberMana
 import { listActiveGroupMembers } from "./group-members-repository.js";
 import { listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 import { createGroupInvite, acceptGroupInvite, GroupInviteError } from "./invites-repository.js";
+import { createSessionInDatabase, findSessionUser, hashSessionToken, revokeSession } from "./sessions-repository.js";
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -373,6 +374,54 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
       [[ownerId, deputyId, secondDeputyId, ordinaryId, removedId, requesterId]]
     ).catch(() => {});
+    await pool.end();
+  }
+});
+
+
+test("PostgreSQL integration: hashed, expiring, revocable user sessions", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({
+    databaseUrl: process.env.DATABASE_URL,
+    sslMode: process.env.DATABASE_SSL || "disable"
+  });
+  assert.ok(pool, "PostgreSQL pool should be configured");
+  const userId = `it-session-${randomUUID()}`;
+
+  try {
+    await runMigrations(pool);
+    const user = { id: userId, firstName: "Session Integration", username: "session_test" };
+    const session = await createSessionInDatabase(pool, user);
+    assert.match(session.token, /^[A-Za-z0-9_-]{40,128}$/);
+    assert.equal(session.expiresIn, 7 * 24 * 60 * 60);
+
+    const stored = await pool.query(
+      "SELECT token_hash, expires_at, revoked_at FROM user_sessions WHERE eitaa_user_id = $1",
+      [userId]
+    );
+    assert.equal(stored.rows.length, 1);
+    assert.equal(stored.rows[0].token_hash, hashSessionToken(session.token));
+    assert.notEqual(stored.rows[0].token_hash, session.token);
+    assert.ok(new Date(stored.rows[0].expires_at).getTime() > Date.now());
+    assert.equal(stored.rows[0].revoked_at, null);
+
+    const authenticated = await findSessionUser(pool, session.token);
+    assert.deepEqual(
+      { id: authenticated.id, firstName: authenticated.firstName, username: authenticated.username },
+      user
+    );
+
+    assert.equal(await revokeSession(pool, session.token), true);
+    assert.equal(await findSessionUser(pool, session.token), null);
+    assert.equal(await revokeSession(pool, session.token), false);
+
+    const expiringSession = await createSessionInDatabase(pool, user);
+    await pool.query(
+      "UPDATE user_sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1",
+      [hashSessionToken(expiringSession.token)]
+    );
+    assert.equal(await findSessionUser(pool, expiringSession.token), null);
+  } finally {
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [userId]).catch(() => {});
     await pool.end();
   }
 });
