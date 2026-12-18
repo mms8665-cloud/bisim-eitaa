@@ -4,11 +4,17 @@ on:
   push:
     branches: [main]
     paths:
+      - "app.js"
+      - "config.js"
+      - "index.html"
       - "server/**"
       - ".github/workflows/backend-checks.yml"
   pull_request:
     branches: [main]
     paths:
+      - "app.js"
+      - "config.js"
+      - "index.html"
       - "server/**"
       - ".github/workflows/backend-checks.yml"
   workflow_dispatch:
@@ -31,6 +37,8 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - name: Install backend dependencies
         run: npm install --no-package-lock
+      - name: Check frontend JavaScript syntax
+        run: node --check ../app.js
       - name: Check server syntax
         run: npm run check
       - name: Run backend tests
