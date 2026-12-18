@@ -81,11 +81,46 @@
     managementTools.hidden = !visible;
   }
 
-  function disableAuthenticatedSession() {
-    sessionToken = "";
+  function clearAuthenticatedData() {
     currentEitaaUserId = "";
     currentGroup = null;
+    groupCreated = false;
+    currentAccountId.textContent = "";
+
+    existingGroup.hidden = true;
+    existingGroupName.textContent = "";
+    existingGroupDetails.textContent = "";
+    existingGroupId.textContent = "";
+    existingGroupStatus.textContent = "";
+    form.hidden = false;
+    form.reset();
+    fields.disabled = true;
+
+    inviteAcceptForm.reset();
+    membershipRequestForm.reset();
+    loadMembersForm.reset();
+    createInviteForm.reset();
+    unbanMemberForm.reset();
+    inviteResult.hidden = true;
+    issuedInviteToken.value = "";
+
+    groupMemberList.replaceChildren();
+    pendingRequestList.replaceChildren();
+    bannedMemberList.replaceChildren();
+    removedMemberList.replaceChildren();
+
+    [
+      formMessage, logoutMessage, inviteAcceptMessage, membershipRequestMessage,
+      groupMemberMessage, createInviteMessage, bannedMemberListMessage,
+      removedMemberListMessage, requestListMessage
+    ].forEach(element => setMessage(element, ""));
+
     setAuthenticatedToolsVisible(false);
+  }
+
+  function disableAuthenticatedSession() {
+    sessionToken = "";
+    clearAuthenticatedData();
     enableGroupForm(false);
     show("نیاز به ورود مجدد", "نشست معتبر نیست؛ برنامک را دوباره از داخل ایتا باز کنید.");
   }
@@ -838,11 +873,7 @@
         return;
       }
       sessionToken = "";
-      currentEitaaUserId = "";
-      currentAccountId.textContent = "";
-      currentGroup = null;
-      groupCreated = false;
-      setAuthenticatedToolsVisible(false);
+      clearAuthenticatedData();
       enableGroupForm(false);
       show("از حساب خارج شدید", "برای ورود دوباره، برنامک را از داخل ایتا باز کنید.");
     } catch {
