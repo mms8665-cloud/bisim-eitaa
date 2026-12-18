@@ -171,16 +171,15 @@ test("inactive group and inactive actor cannot manage members", async () => {
   }), "group_not_active");
 });
 
-test("banned roster returns only banned accounts and SQL restricts it to the active owner", async () => {
+test("banned roster returns only banned accounts and requires the active owner", async () => {
   let captured;
   const pool = {
     async query(sql, values) {
       captured = { sql, values };
       return { rows: [{
-        eitaa_user_id: "blocked-user",
-        first_name: "کاربر",
-        username: "blocked",
-        updated_at: "2026-12-18T07:00:00.000Z"
+        group_exists: true, allowed: true,
+        eitaa_user_id: "blocked-user", first_name: "کاربر",
+        username: "blocked", updated_at: "2026-12-18T07:00:00.000Z"
       }] };
     }
   };
@@ -194,11 +193,20 @@ test("banned roster returns only banned accounts and SQL restricts it to the act
   assert.match(captured.sql, /g\.status = 'active'/);
   assert.match(captured.sql, /gm\.status = 'banned'/);
   assert.deepEqual(result.members[0], {
-    eitaaUserId: "blocked-user",
-    firstName: "کاربر",
-    username: "blocked",
-    bannedAt: "2026-12-18T07:00:00.000Z"
+    eitaaUserId: "blocked-user", firstName: "کاربر",
+    username: "blocked", bannedAt: "2026-12-18T07:00:00.000Z"
   });
+});
+
+test("banned roster denies deputies and distinguishes missing groups", async () => {
+  const deniedPool = { query: async () => ({ rows: [{ group_exists: true, allowed: false, eitaa_user_id: null }] }) };
+  await rejectsCode(listBannedGroupMembers(deniedPool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "deputy" }
+  }), "banned_members_permission_denied");
+  const missingPool = { query: async () => ({ rows: [{ group_exists: false, allowed: false, eitaa_user_id: null }] }) };
+  await rejectsCode(listBannedGroupMembers(missingPool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" }
+  }), "group_not_found");
 });
 
 test("removed roster is visible only to active owners and deputies and excludes banned accounts", async () => {
@@ -207,10 +215,9 @@ test("removed roster is visible only to active owners and deputies and excludes 
     async query(sql, values) {
       captured = { sql, values };
       return { rows: [{
-        eitaa_user_id: "removed-user",
-        first_name: "کاربر خارج‌شده",
-        username: "former_member",
-        updated_at: "2026-12-18T07:00:00.000Z"
+        group_exists: true, allowed: true,
+        eitaa_user_id: "removed-user", first_name: "کاربر خارج‌شده",
+        username: "former_member", updated_at: "2026-12-18T07:00:00.000Z"
       }] };
     }
   };
@@ -223,16 +230,26 @@ test("removed roster is visible only to active owners and deputies and excludes 
   assert.match(captured.sql, /g\.status = 'active'/);
   assert.match(captured.sql, /gm\.status = 'removed'/);
   assert.deepEqual(result.members[0], {
-    eitaaUserId: "removed-user",
-    firstName: "کاربر خارج‌شده",
-    username: "former_member",
-    removedAt: "2026-12-18T07:00:00.000Z"
+    eitaaUserId: "removed-user", firstName: "کاربر خارج‌شده",
+    username: "former_member", removedAt: "2026-12-18T07:00:00.000Z"
   });
+});
+
+test("removed roster rejects ordinary members and returns an empty list for authorized owners", async () => {
+  const deniedPool = { query: async () => ({ rows: [{ group_exists: true, allowed: false, eitaa_user_id: null }] }) };
+  await rejectsCode(listRemovedGroupMembers(deniedPool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "ordinary" }
+  }), "removed_members_permission_denied");
+  const emptyPool = { query: async () => ({ rows: [{ group_exists: true, allowed: true, eitaa_user_id: null }] }) };
+  const result = await listRemovedGroupMembers(emptyPool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" }
+  });
+  assert.deepEqual(result, { groupId: GROUP_ID, members: [] });
 });
 
 test("banned roster rejects malformed group identifiers before querying", async () => {
   let queried = false;
-  const pool = { query: async () => { queried = true; return { rows: [] }; } };
+  const pool = { query: async () => { queried = true; return { rows: []; } } };
   await rejectsCode(listBannedGroupMembers(pool, {
     groupId: "not-a-uuid", authenticatedUser: { id: "owner" }
   }), "invalid_group_id");
