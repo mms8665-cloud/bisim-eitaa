@@ -571,7 +571,7 @@
   document.getElementById("copy-account-id").addEventListener("click", () =>
     copyText(currentEitaaUserId, inviteAcceptMessage));
   document.getElementById("copy-group-id").addEventListener("click", () =>
-    copyText(existingGroupId.textContent, formMessage));
+    copyText(existingGroupId.textContent, createInviteMessage));
   document.getElementById("copy-invite-token").addEventListener("click", () =>
     copyText(issuedInviteToken.value, createInviteMessage));
   loadRequestsButton.addEventListener("click", loadPendingRequests);
