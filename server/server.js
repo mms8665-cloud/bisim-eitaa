@@ -235,7 +235,7 @@ const server = http.createServer(async (request, response) => {
     }
   }
 
-  const membershipDecisionMatch = /^\\/api\\/v1\\/groups\\/([^/]+)\\/requests\\/([^/]+)\\/decision$/.exec(requestPath);
+  const membershipDecisionMatch = /^\/api\/v1\/groups\/([^/]+)\/requests\/([^/]+)\/decision$/.exec(requestPath);
   if (membershipDecisionMatch) {
     if (request.method !== "POST") {
       return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
@@ -293,7 +293,7 @@ const server = http.createServer(async (request, response) => {
     }
   }
 
-  const membershipRequestsMatch = /^\\/api\\/v1\\/groups\\/([^/]+)\\/requests$/.exec(requestPath);
+  const membershipRequestsMatch = /^\/api\/v1\/groups\/([^/]+)\/requests$/.exec(requestPath);
   if (membershipRequestsMatch) {
     if (request.method !== "GET" && request.method !== "POST") {
       return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
