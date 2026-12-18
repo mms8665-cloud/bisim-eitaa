@@ -2,7 +2,7 @@ import http from "node:http";
 import { validateEitaaInitData } from "./auth.js";
 import { checkDatabase, createDatabasePool } from "./database.js";
 import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
-import { createGroupInDatabase, GroupPersistenceError } from "./groups-repository.js";
+import { createGroupInDatabase, findGroupCreatedByUser, GroupPersistenceError } from "./groups-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -119,6 +119,35 @@ const server = http.createServer(async (request, response) => {
     }
   }
 
+  if (request.url === "/api/v1/groups/mine" && request.method === "GET") {
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+
+    let user;
+    try {
+      user = await findSessionUser(databasePool, token);
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+    if (!user) {
+      return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    }
+
+    try {
+      const group = await findGroupCreatedByUser(databasePool, user);
+      return sendJson(response, 200, { ok: true, group });
+    } catch (error) {
+      if (error instanceof GroupPersistenceError &&
+          error.code === "database_not_configured") {
+        return sendJson(response, 503, { ok: false, error: error.code });
+      }
+      return sendJson(response, 503, { ok: false, error: "group_lookup_failed" });
+    }
+  }
+
   if (request.url === "/api/v1/groups" && request.method === "POST") {
     const token = getBearerToken(request);
     if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
@@ -208,7 +237,7 @@ const server = http.createServer(async (request, response) => {
 
   if (request.url === "/health" || request.url === "/health/ready" ||
       request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa" ||
-      request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout" || request.url === "/api/v1/groups") {
+      request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout" ||\n      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
   }
   if (request.method !== "GET" && request.method !== "POST") {
