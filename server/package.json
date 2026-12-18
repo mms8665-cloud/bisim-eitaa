@@ -4,11 +4,13 @@
   "private": true,
   "description": "Backend foundation for the Bisim Eitaa mini app",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
     "migrate": "node migrate.js",
-    "check": "node --check server.js && node --check database.js && node --check sessions-repository.js && node --check groups.js && node --check groups-repository.js && node --check migrations-runner.js && node --check migrate.js",
+    "check": "node --check server.js && node --check database.js && node --check sessions-repository.js && node --check groups.js && node --check groups-repository.js && node --check invites-repository.js && node --check migrations-runner.js && node --check migrate.js",
     "test": "node --test"
   },
   "dependencies": {
