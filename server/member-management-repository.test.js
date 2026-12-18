@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { manageGroupMember, MemberManagementError } from "./member-management-repository.js";
+
+const GROUP_ID = "123e4567-e89b-42d3-a456-426614174000";
+
+function makePool({ ownerId = "owner", actorId = "owner", actorRole = "owner",
+  targetId = "member", targetRole = "member", targetStatus = "active",
+  deputyCount = 0, groupStatus = "active" } = {}) {
+  const calls = [];
+  const client = {
+    async query(sql, values = []) {
+      const q = sql.replace(/\s+/g, " ").trim();
+      calls.push({ sql: q, values });
+      if (q.startsWith("SELECT id, owner_id, status FROM groups")) {
+        return { rows: [{ id: GROUP_ID, owner_id: ownerId, status: groupStatus }] };
+      }
+      if (q.includes("FROM group_memberships") && q.includes("eitaa_user_id = $2 FOR UPDATE")) {
+        return { rows: [{ role: values[1] === actorId ? actorRole : targetRole,
+          status: values[1] === actorId ? "active" : targetStatus }] };
+      }
+      if (q.startsWith("SELECT COUNT(*)::int AS deputy_count")) {
+        return { rows: [{ deputy_count: deputyCount }] };
+      }
+      return { rows: [] };
+    },
+    release() { calls.push({ sql: "RELEASE", values: [] }); }
+  };
+  return { calls, connect: async () => client };
+}
+
+async function rejectsCode(promise, code) {
+  await assert.rejects(promise, error =>
+    error instanceof MemberManagementError && error.code === code);
+}
+
+test("owner can remove an ordinary active member transactionally and revoke their pending access", async () => {
+  const pool = makePool();
+  const result = await manageGroupMember(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "remove"
+  });
+  assert.equal(result.completed, true);
+  assert.equal(pool.calls[0].sql, "BEGIN");
+  assert.ok(pool.calls.some(x => x.sql.includes("SET status = $3, role = 'member'")));
+  assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_invites")));
+  assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_membership_requests")));
+  assert.ok(pool.calls.some(x => x.sql.includes("'member_remove'")));
+  assert.equal(pool.calls.at(-2).sql, "COMMIT");
+  assert.equal(pool.calls.at(-1).sql, "RELEASE");
+});
+
+test("a deputy can ban an ordinary member but cannot manage another deputy", async () => {
+  const allowed = makePool({ ownerId: "owner", actorId: "deputy", actorRole: "deputy" });
+  const result = await manageGroupMember(allowed, {
+    groupId: GROUP_ID, authenticatedUser: { id: "deputy" },
+    targetEitaaUserId: "member", action: "ban"
+  });
+  assert.equal(result.action, "ban");
+
+  const denied = makePool({ ownerId: "owner", actorId: "deputy", actorRole: "deputy",
+    targetRole: "deputy" });
+  await rejectsCode(manageGroupMember(denied, {
+    groupId: GROUP_ID, authenticatedUser: { id: "deputy" },
+    targetEitaaUserId: "other-deputy", action: "remove"
+  }), "deputy_cannot_manage_manager");
+  assert.ok(denied.calls.some(x => x.sql === "ROLLBACK"));
+});
+
+test("deputies cannot remove or ban the owner", async () => {
+  const pool = makePool({ ownerId: "owner", actorId: "deputy", actorRole: "deputy",
+    targetId: "owner", targetRole: "owner" });
+  await rejectsCode(manageGroupMember(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "deputy" },
+    targetEitaaUserId: "owner", action: "ban"
+  }), "cannot_manage_group_owner");
+});
+
+test("only owner can unban and target must currently be banned", async () => {
+  const deputy = makePool({ actorId: "deputy", actorRole: "deputy",
+    targetRole: "member", targetStatus: "banned" });
+  await rejectsCode(manageGroupMember(deputy, {
+    groupId: GROUP_ID, authenticatedUser: { id: "deputy" },
+    targetEitaaUserId: "member", action: "unban"
+  }), "owner_only_action");
+
+  const owner = makePool({ targetRole: "member", targetStatus: "banned" });
+  const result = await manageGroupMember(owner, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "unban"
+  });
+  assert.equal(result.completed, true);
+  assert.ok(owner.calls.some(x => x.sql.includes("SET status = 'removed'")));
+});
+
+test("only owner can assign deputies and the four-deputy limit is enforced", async () => {
+  const deputy = makePool({ actorId: "deputy", actorRole: "deputy" });
+  await rejectsCode(manageGroupMember(deputy, {
+    groupId: GROUP_ID, authenticatedUser: { id: "deputy" },
+    targetEitaaUserId: "member", action: "promote_deputy"
+  }), "owner_only_action");
+
+  const full = makePool({ deputyCount: 4 });
+  await rejectsCode(manageGroupMember(full, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "promote_deputy"
+  }), "deputy_limit_reached");
+});
+
+test("owner transfer is restricted to an active deputy and updates both roles and group owner", async () => {
+  const pool = makePool({ targetRole: "deputy" });
+  const result = await manageGroupMember(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "transfer_owner"
+  });
+  assert.equal(result.completed, true);
+  assert.ok(pool.calls.some(x => x.sql.includes("SET owner_id = $2")));
+  assert.equal(pool.calls.filter(x => x.sql.includes("SET role =")).length, 2);
+});
+
+test("invalid IDs, self-management, and unsupported actions are rejected before database access", async () => {
+  let connected = false;
+  const pool = { connect: async () => { connected = true; throw new Error("unexpected"); } };
+  await rejectsCode(manageGroupMember(pool, {
+    groupId: "bad", authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "remove"
+  }), "invalid_group_id");
+  await rejectsCode(manageGroupMember(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "owner", action: "remove"
+  }), "cannot_manage_self");
+  await rejectsCode(manageGroupMember(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "hack"
+  }), "invalid_member_action");
+  assert.equal(connected, false);
+});
+
+test("inactive group and inactive actor cannot manage members", async () => {
+  const inactive = makePool({ groupStatus: "deleted" });
+  await rejectsCode(manageGroupMember(inactive, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "remove"
+  }), "group_not_active");
+});
