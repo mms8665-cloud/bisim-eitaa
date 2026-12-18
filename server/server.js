@@ -237,7 +237,8 @@ const server = http.createServer(async (request, response) => {
 
   if (request.url === "/health" || request.url === "/health/ready" ||
       request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa" ||
-      request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout" ||\n      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine") {
+      request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout" ||
+      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
   }
   if (request.method !== "GET" && request.method !== "POST") {
