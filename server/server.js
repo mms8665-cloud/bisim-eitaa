@@ -2,7 +2,7 @@ import http from "node:http";
 import { validateEitaaInitData } from "./auth.js";
 import { checkDatabase, createDatabasePool } from "./database.js";
 import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
-import { createGroupInDatabase, findGroupCreatedByUser, GroupPersistenceError } from "./groups-repository.js";
+import { createGroupInDatabase, findGroupCreatedByUser, listDiscoverableGroups, GroupPersistenceError } from "./groups-repository.js";
 import { acceptGroupInvite, createGroupInvite, GroupInviteError } from "./invites-repository.js";
 import { createMembershipRequest, decideMembershipRequest, listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 import { GroupMembersError, listActiveGroupMembers } from "./group-members-repository.js";
@@ -126,6 +126,29 @@ const server = http.createServer(async (request, response) => {
   }
 
   const requestPath = (request.url || "/").split("?")[0];
+
+  if (requestPath === "/api/v1/groups/discover") {
+    if (request.method !== "GET") {
+      return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+    }
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+    const url = new URL(request.url || "/", "http://localhost");
+    const query = url.searchParams.get("q") || "";
+    if (url.searchParams.getAll("q").length > 1 || query.length > 60) {
+      return sendJson(response, 400, { ok: false, error: "invalid_group_search" });
+    }
+    try {
+      const groups = await listDiscoverableGroups(databasePool, { query, limit: 20 });
+      return sendJson(response, 200, { ok: true, groups });
+    } catch (error) {
+      if (error instanceof GroupPersistenceError && error.code === "invalid_group_search") {
+        return sendJson(response, 400, { ok: false, error: error.code });
+      }
+      return sendJson(response, 503, { ok: false, error: "group_discovery_failed" });
+    }
+  }
   const inviteCreateMatch = /^\/api\/v1\/groups\/([^/]+)\/invites$/.exec(requestPath);
 
   if (inviteCreateMatch) {
