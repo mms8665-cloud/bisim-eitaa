@@ -25,6 +25,7 @@ Run `npm run migrate` only after setting a valid private `DATABASE_URL`. Migrati
 - `GET /api/v1/me`: returns the identity associated with a valid, unexpired session.
 - `POST /api/v1/auth/logout`: revokes the presented session.
 - `GET /api/v1/groups/mine`: returns the single group originally created by the authenticated Eitaa account, or `null` when the account has not created one.
+- `GET /api/v1/groups/:groupId/members`: returns the active group roster only to an authenticated account that is itself an active member of that group.
 - `POST /api/v1/groups/:groupId/invites`: issues a seven-day, single-use invitation for one specified Eitaa account. Only active group owners and deputies may create invitations; the raw random token is returned once and only its SHA-256 hash is stored.
 - `POST /api/v1/invites/accept`: accepts an invitation for the authenticated Eitaa account only. Forwarded links, expired/used invitations, banned users, and full groups are rejected.
 - `POST /api/v1/groups/:groupId/requests`: creates one pending join request for the signed-in user in approval/public groups; private groups remain invite-only.
@@ -53,5 +54,5 @@ The verifier follows the HMAC-SHA256 process shown in Eitaa's published initData
 - Group creation is wired to `POST /api/v1/groups`. The account identity is loaded from the verified server-side session; caller-supplied user IDs are not accepted. The database unique constraint remains the concurrency-safe enforcement of the one-group-per-account rule.
 - Group creation HTTP tests currently verify the authentication boundary and database-unavailable behavior. Repository transaction tests use a mocked PostgreSQL client; a live PostgreSQL integration test is still pending.
 - The PostgreSQL pool, migration runner, and session repository are implemented, but no live database has been provisioned or connected yet.
-- Full member administration, ownership transfer, public group discovery, Eitaa deep-link delivery for invitation tokens, and realtime audio are not implemented.
+- Full member administration (removal, bans/unbans, deputy assignment), ownership transfer, public group discovery, Eitaa deep-link delivery for invitation tokens, and realtime audio are not implemented.
 - Configure `ALLOWED_ORIGINS` to the exact production frontend origin when deploying.
