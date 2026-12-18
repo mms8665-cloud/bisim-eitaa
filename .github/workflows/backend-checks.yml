@@ -44,7 +44,6 @@ jobs:
         working-directory: server
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/bisim_eitaa_test
-      DATABASE_SSL: disable
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
