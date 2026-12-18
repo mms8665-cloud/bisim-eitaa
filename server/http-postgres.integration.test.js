@@ -309,6 +309,115 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       }
     });
 
+    await t.test("private groups reject requests and full groups reject approval over HTTP", async () => {
+      const privateOwnerId = `it-http-private-owner-${crypto.randomUUID()}`;
+      const capacityApplicantId = `it-http-capacity-applicant-${crypto.randomUUID()}`;
+      let privateGroupId;
+      let capacityLimitChanged = false;
+      const privateOwner = {
+        id: privateOwnerId,
+        first_name: "Private Owner",
+        username: "private_owner"
+      };
+      const capacityApplicant = {
+        id: capacityApplicantId,
+        first_name: "Capacity Applicant",
+        username: "capacity_applicant"
+      };
+
+      try {
+        const privateLogin = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ initData: createSignedInitData(privateOwner) })
+        });
+        assert.equal(privateLogin.status, 200);
+        const privateOwnerToken = (await privateLogin.json()).session.token;
+
+        const privateGroupResponse = await fetch(`${baseUrl}/api/v1/groups`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${privateOwnerToken}`
+          },
+          body: JSON.stringify({
+            name: "HTTP private group",
+            category: "factory",
+            visibility: "private"
+          })
+        });
+        assert.equal(privateGroupResponse.status, 201);
+        privateGroupId = (await privateGroupResponse.json()).group.id;
+
+        const capacityLogin = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ initData: createSignedInitData(capacityApplicant) })
+        });
+        assert.equal(capacityLogin.status, 200);
+        const capacityApplicantToken = (await capacityLogin.json()).session.token;
+
+        const privateRequest = await fetch(
+          `${baseUrl}/api/v1/groups/${privateGroupId}/requests`,
+          { method: "POST", headers: { Authorization: `Bearer ${capacityApplicantToken}` } }
+        );
+        assert.equal(privateRequest.status, 409);
+        assert.deepEqual(await privateRequest.json(), {
+          ok: false,
+          error: "group_not_open_for_requests"
+        });
+
+        const capacityRequest = await fetch(
+          `${baseUrl}/api/v1/groups/${groupId}/requests`,
+          { method: "POST", headers: { Authorization: `Bearer ${capacityApplicantToken}` } }
+        );
+        assert.equal(capacityRequest.status, 201);
+        const capacityRequestId = (await capacityRequest.json()).request.id;
+
+        const limitUpdate = await pool.query(
+          "UPDATE groups SET max_members = 2 WHERE id = $1",
+          [groupId]
+        );
+        assert.equal(limitUpdate.rowCount, 1);
+        capacityLimitChanged = true;
+
+        const fullApproval = await fetch(
+          `${baseUrl}/api/v1/groups/${groupId}/requests/${capacityRequestId}/decision`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${sessionToken}`
+            },
+            body: JSON.stringify({ decision: "approve" })
+          }
+        );
+        assert.equal(fullApproval.status, 409);
+        assert.deepEqual(await fullApproval.json(), {
+          ok: false,
+          error: "group_full"
+        });
+
+        const stillPending = await pool.query(
+          "SELECT status FROM group_membership_requests WHERE id = $1",
+          [capacityRequestId]
+        );
+        assert.equal(stillPending.rows[0]?.status, "pending");
+      } finally {
+        if (capacityLimitChanged) {
+          await pool.query("UPDATE groups SET max_members = 20 WHERE id = $1", [groupId]);
+        }
+        if (privateGroupId) {
+          await pool.query("DELETE FROM groups WHERE id = $1", [privateGroupId]);
+        }
+        await pool.query("DELETE FROM group_membership_requests WHERE eitaa_user_id = $1", [capacityApplicantId]);
+        await pool.query("DELETE FROM group_memberships WHERE eitaa_user_id = $1", [capacityApplicantId]);
+        await pool.query("DELETE FROM user_sessions WHERE eitaa_user_id = $1", [capacityApplicantId]);
+        await pool.query("DELETE FROM user_sessions WHERE eitaa_user_id = $1", [privateOwnerId]);
+        await pool.query("DELETE FROM users WHERE eitaa_user_id IN ($1, $2)", [capacityApplicantId, privateOwnerId]);
+      }
+    });
+
     await t.test("one-group limit and caller-supplied identity fields are enforced", async () => {
       const secondGroup = await fetch(`${baseUrl}/api/v1/groups`, {
         method: "POST",
