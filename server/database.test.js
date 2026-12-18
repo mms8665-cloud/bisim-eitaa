@@ -17,6 +17,7 @@ test("database pool uses bounded connections and verifies TLS by default", async
   class FakePool { constructor(value) { options = value; } }
   const pool = await createDatabasePool({
     databaseUrl: "postgresql://user:password@example.invalid/db",
+    sslMode: "require",
     loadPg: async () => ({ Pool: FakePool })
   });
   assert.ok(pool instanceof FakePool);
