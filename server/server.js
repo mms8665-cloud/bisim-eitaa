@@ -6,7 +6,7 @@ import { createGroupInDatabase, findGroupCreatedByUser, GroupPersistenceError } 
 import { acceptGroupInvite, createGroupInvite, GroupInviteError } from "./invites-repository.js";
 import { createMembershipRequest, decideMembershipRequest, listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 import { GroupMembersError, listActiveGroupMembers } from "./group-members-repository.js";
-import { MemberManagementError, manageGroupMember, listBannedGroupMembers, listRemovedGroupMembers } from "./member-management-repository.js";
+import { MemberManagementError, manageGroupMember, leaveGroup, listBannedGroupMembers, listRemovedGroupMembers } from "./member-management-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -345,6 +345,37 @@ const server = http.createServer(async (request, response) => {
         return sendJson(response, status, { ok: false, error: code });
       }
       return sendJson(response, 503, { ok: false, error: "membership_request_failed" });
+    }
+  }
+
+  const leaveGroupMatch = /^\/api\/v1\/groups\/([^/]+)\/leave$/.exec(requestPath);
+  if (leaveGroupMatch) {
+    if (request.method !== "POST") {
+      return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    let user;
+    try { user = await findSessionUser(databasePool, token); }
+    catch { return sendJson(response, 503, { ok: false, error: "session_lookup_failed" }); }
+    if (!user) return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    try {
+      const result = await leaveGroup(databasePool, {
+        groupId: leaveGroupMatch[1], authenticatedUser: user
+      });
+      return sendJson(response, 200, { ok: true, ...result });
+    } catch (error) {
+      if (error instanceof MemberManagementError) {
+        const code = error.code;
+        const status = code === "invalid_group_id" ? 400 :
+          code === "owner_must_transfer_first" ? 403 :
+          code === "actor_not_active_member" ? 403 :
+          code === "group_not_found" ? 404 :
+          code === "group_not_active" ? 409 : 503;
+        return sendJson(response, status, { ok: false, error: code });
+      }
+      return sendJson(response, 503, { ok: false, error: "group_leave_failed" });
     }
   }
 
