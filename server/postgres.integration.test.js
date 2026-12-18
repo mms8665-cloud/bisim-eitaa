@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
-import { leaveGroup, MemberManagementError } from "./member-management-repository.js";
+import { leaveGroup, listRemovedGroupMembers, listBannedGroupMembers, MemberManagementError } from "./member-management-repository.js";
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -104,6 +104,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
   const deputyId = `it-deputy-${randomUUID()}`;
   const secondDeputyId = `it-deputy2-${randomUUID()}`;
   const ordinaryId = `it-ordinary-${randomUUID()}`;
+  const removedId = `it-removed-${randomUUID()}`;
 
   try {
     await runMigrations(pool);
@@ -127,6 +128,25 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
 
     const { manageGroupMember, MemberManagementError } =
       await import("./member-management-repository.js");
+
+    const removedOwner = await listRemovedGroupMembers(pool, {
+      groupId, authenticatedUser: { id: ownerId }
+    });
+    assert.deepEqual(removedOwner.members.map(member => member.eitaaUserId), [removedId]);
+    const removedDeputy = await listRemovedGroupMembers(pool, {
+      groupId, authenticatedUser: { id: deputyId }
+    });
+    assert.deepEqual(removedDeputy.members.map(member => member.eitaaUserId), [removedId]);
+    await assert.rejects(
+      listRemovedGroupMembers(pool, { groupId, authenticatedUser: { id: ordinaryId } }),
+      error => error instanceof MemberManagementError &&
+        error.code === "removed_members_permission_denied"
+    );
+    await assert.rejects(
+      listBannedGroupMembers(pool, { groupId, authenticatedUser: { id: deputyId } }),
+      error => error instanceof MemberManagementError &&
+        error.code === "banned_members_permission_denied"
+    );
 
     const promoted = await manageGroupMember(pool, {
       groupId, authenticatedUser: { id: ownerId },
@@ -164,6 +184,11 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       targetEitaaUserId: ordinaryId, action: "ban"
     });
     assert.equal(banned.completed, true);
+
+    const bannedOwner = await listBannedGroupMembers(pool, {
+      groupId, authenticatedUser: { id: ownerId }
+    });
+    assert.deepEqual(bannedOwner.members.map(member => member.eitaaUserId), [ordinaryId]);
 
     const ordinary = await pool.query(
       "SELECT role, status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
@@ -206,7 +231,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
-      [[ownerId, deputyId, secondDeputyId, ordinaryId]]
+      [[ownerId, deputyId, secondDeputyId, ordinaryId, removedId]]
     ).catch(() => {});
     await pool.end();
   }
