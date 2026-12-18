@@ -1,12 +1,14 @@
-# Bisim Eitaa API foundation
+# Bisim Eitaa API
 
-This folder contains a minimal Node.js HTTP service, Eitaa launch-data verification, PostgreSQL connectivity, persistent bearer-session foundations, and an explicit SQL migration runner.
+Node.js HTTP API for Eitaa Mini App authentication, persistent sessions, groups, invitations, membership requests, and group-member administration.
 
 ## Requirements
+
 - Node.js 20 or newer
-- PostgreSQL 14 or newer when database-backed features are enabled
+- PostgreSQL 14 or newer for database-backed features
 
 ## Run locally
+
 ```sh
 npm install
 npm run check
@@ -15,44 +17,67 @@ npm run migrate
 npm start
 ```
 
-Run `npm run migrate` only after setting a valid private `DATABASE_URL`. Migrations are applied in filename order, recorded in `schema_migrations`, protected by a PostgreSQL advisory lock, and each file is executed in its own transaction. Already-applied migration files are skipped.
+Set a private `DATABASE_URL` before running migrations. Migrations run in filename order, are recorded in `schema_migrations`, use a PostgreSQL advisory lock, and execute each migration in its own transaction.
 
-## Endpoints
-- `GET /health`: process liveness; does not imply the database is available.
-- `GET /health/ready`: runs `SELECT 1` and returns 503 if PostgreSQL is not configured or unavailable.
-- `GET /api/v1/status`: reports configured foundations without exposing credentials.
-- `POST /api/v1/auth/eitaa`: verifies signed Eitaa `initData`; when PostgreSQL is available, creates a seven-day session and returns its bearer token once.
-- `GET /api/v1/me`: returns the identity associated with a valid, unexpired session.
+## HTTP endpoints
+
+All authenticated endpoints require `Authorization: Bearer <session-token>`.
+
+### Health and authentication
+
+- `GET /health`: process liveness only; it does not prove database readiness.
+- `GET /health/ready`: checks PostgreSQL with `SELECT 1`; returns 503 when unavailable.
+- `GET /api/v1/status`: reports configured service capabilities without exposing secrets.
+- `POST /api/v1/auth/eitaa`: validates signed Eitaa `initData`, creates a seven-day session, and returns its bearer token once.
+- `GET /api/v1/me`: returns the identity for a valid session.
 - `POST /api/v1/auth/logout`: revokes the presented session.
-- `GET /api/v1/groups/mine`: returns the single group originally created by the authenticated Eitaa account, or `null` when the account has not created one.
-- `GET /api/v1/groups/:groupId/members`: returns the active group roster only to an authenticated account that is itself an active member of that group.
-- `POST /api/v1/groups/:groupId/invites`: issues a seven-day, single-use invitation for one specified Eitaa account. Only active group owners and deputies may create invitations; the raw random token is returned once and only its SHA-256 hash is stored.
-- `POST /api/v1/invites/accept`: accepts an invitation for the authenticated Eitaa account only. Forwarded links, expired/used invitations, banned users, and full groups are rejected.
-- `POST /api/v1/groups/:groupId/requests`: creates one pending join request for the signed-in user in approval/public groups; private groups remain invite-only.
-- `GET /api/v1/groups/:groupId/requests`: lists pending requests for active group owners and deputies.
-- `POST /api/v1/groups/:groupId/requests/:requestId/decision`: allows an active owner or deputy to approve/reject a request. Approval checks the 20-member capacity and adds the applicant as a normal member.
-- `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Requires a valid bearer session; accepts only `name`, `category`, and `visibility`. Returns 409 when that account has already created a group. The owner membership and group row are committed in one database transaction.
 
-For authenticated endpoints, send `Authorization: Bearer <session-token>`. The browser must treat the token as sensitive and must never log it or place it in a URL.
+### Groups and membership
+
+- `GET /api/v1/groups/mine`: returns the group created by the authenticated account, or `null`.
+- `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Accepts only `name`, `category`, and `visibility`; the owner membership and group record are committed in one transaction.
+- `GET /api/v1/groups/:groupId/members`: returns the active roster to an authenticated active member.
+- `POST /api/v1/groups/:groupId/requests`: creates a membership request for approval/public groups. Private groups remain invite-only.
+- `GET /api/v1/groups/:groupId/requests`: lists pending requests for active owners and deputies.
+- `POST /api/v1/groups/:groupId/requests/:requestId/decision`: approves or rejects a pending request. Approval enforces the 20-member capacity and adds the applicant as a normal member.
+- `POST /api/v1/groups/:groupId/leave`: lets a non-owner leave. The owner must transfer ownership first.
+- `POST /api/v1/groups/:groupId/members/:targetEitaaUserId/action`: performs one of `remove`, `ban`, `unban`, `promote_deputy`, `demote_deputy`, or `transfer_owner`, subject to role and target-state rules.
+- `GET /api/v1/groups/:groupId/removed-members`: lists removed accounts to active owners and deputies.
+- `GET /api/v1/groups/:groupId/banned-members`: lists banned accounts to the active group owner only.
+
+### Invitations
+
+- `POST /api/v1/groups/:groupId/invites`: issues a seven-day, single-use invitation for one specified Eitaa account. Only active owners and deputies can issue invitations.
+- `POST /api/v1/invites/accept`: accepts an invitation for the authenticated Eitaa account only. Wrong-account, expired, used, banned, and full-group cases are rejected.
+
+Invitation tokens are random 256-bit values. The raw token is returned once for copying; only its SHA-256 hash is stored. Creating a replacement invitation invalidates prior unused invitations for the same account and group.
 
 ## Private environment configuration
-Set `EITAA_APP_TOKEN` and `DATABASE_URL` as private environment variables in the hosting service. Do not put real values in this repository, GitHub Pages, frontend JavaScript, or screenshots. The checked-in `.env.example` contains placeholders only.
 
-`DATABASE_SSL=require` is the default and verifies the database TLS certificate. Set `DATABASE_SSL=disable` only for a trusted local development database. The pool is limited to 10 connections, with bounded idle and connection timeouts.
+Set `EITAA_APP_TOKEN` and `DATABASE_URL` as private environment variables in the hosting service. Never put real values in this repository, GitHub Pages, frontend JavaScript, or screenshots. The checked-in `.env.example` contains placeholders only.
 
-The verifier follows the HMAC-SHA256 process shown in Eitaa's published initData validation example. It rejects duplicate parameters, invalid signatures, malformed user data, and launch data older than one hour. The one-hour age limit is a conservative application policy, not a claim that Eitaa itself guarantees that exact lifetime.
+`DATABASE_SSL=require` is the default and verifies the database TLS certificate. Set `DATABASE_SSL=disable` only for a trusted local development database. The connection pool is limited to 10 connections and uses bounded idle and connection timeouts.
 
-## Important security boundaries
-- The auth endpoint verifies launch data before creating a session. It refuses to issue a session when PostgreSQL is not configured.
-- Session tokens are random opaque values. Only SHA-256 hashes are stored in `user_sessions`; tokens are returned only at login.
-- Sessions expire after seven days and can be revoked by logout. The server checks expiry and revocation on every profile lookup.
-- Do not trust user identifiers supplied separately by browser JavaScript.
-- Never log or expose the full initData string or bearer session token.
-- Invitation tokens are random 256-bit values; only their SHA-256 hashes are persisted. A replacement invitation invalidates prior unused invitations for the same account and group.
-- Never put bot tokens, signing secrets, private keys, or database credentials in this public repository.
-- Apply migrations `001_initial_schema.sql`, `002_user_sessions.sql`, and `003_membership_requests.sql` with `npm run migrate` after provisioning PostgreSQL.
-- Group creation is wired to `POST /api/v1/groups`. The account identity is loaded from the verified server-side session; caller-supplied user IDs are not accepted. The database unique constraint remains the concurrency-safe enforcement of the one-group-per-account rule.
-- Group creation HTTP tests currently verify the authentication boundary and database-unavailable behavior. Repository transaction tests use a mocked PostgreSQL client; a live PostgreSQL integration test is still pending.
-- The PostgreSQL pool, migration runner, and session repository are implemented, but no live database has been provisioned or connected yet.
-- Full member administration (removal, bans/unbans, deputy assignment), ownership transfer, public group discovery, Eitaa deep-link delivery for invitation tokens, and realtime audio are not implemented.
-- Configure `ALLOWED_ORIGINS` to the exact production frontend origin when deploying.
+The Eitaa verifier uses the documented HMAC-SHA256 validation procedure. It rejects duplicate parameters, invalid signatures, malformed user data, and launch data older than one hour. The one-hour age limit is an application policy, not a claim that Eitaa guarantees that exact lifetime.
+
+## Security boundaries
+
+- A session is issued only after launch-data verification and only when PostgreSQL is configured.
+- Session tokens are random opaque values; only SHA-256 hashes are persisted. Tokens are returned only at login.
+- Sessions expire after seven days and can be revoked. The server checks expiry and revocation on profile lookup.
+- Never trust user identifiers supplied separately by browser JavaScript.
+- Never log or expose the full `initData` string or bearer session token.
+- The browser keeps the bearer token in memory only; it must not place it in URLs, browser storage, page markup, or logs.
+- The API enforces the one-group-per-account rule with a database uniqueness constraint.
+- Membership-changing operations use a group row lock to serialize capacity, role, and deputy-limit decisions.
+- Configure `ALLOWED_ORIGINS` to the exact production frontend origin.
+
+## Verification and remaining work
+
+GitHub Actions runs syntax checks and the backend test suite on Node.js 20 and 22. Its PostgreSQL service container applies the real migrations and runs the PostgreSQL integration test; this is temporary CI infrastructure, not a production database.
+
+Implemented backend areas include Eitaa launch-data validation, persistent sessions, group creation, member roster, invitations, join requests, member removal/ban controls, deputy assignment, ownership transfer, leaving, removed/banned member lists, and audit events.
+
+Not yet implemented: public group discovery/search, Eitaa deep-link delivery for invitation tokens, and realtime push-to-talk audio. These capabilities must not be presented as available until implemented and tested.
+
+No production PostgreSQL instance is provisioned by this repository or by the CI workflow. Provisioning a hosted database is a separate deployment decision with separate billing.
