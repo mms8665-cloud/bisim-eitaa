@@ -28,6 +28,11 @@
   const loadMembersButton = document.getElementById("load-members-button");
   const groupMemberMessage = document.getElementById("group-member-message");
   const groupMemberList = document.getElementById("group-member-list");
+  const publicGroupSearchForm = document.getElementById("public-group-search-form");
+  const publicGroupSearchInput = document.getElementById("public-group-search");
+  const publicGroupSearchButton = document.getElementById("public-group-search-button");
+  const publicGroupSearchMessage = document.getElementById("public-group-search-message");
+  const publicGroupResults = document.getElementById("public-group-results");
 
   const managementTools = document.getElementById("group-management-tools");
   const managedGroupIdInput = document.getElementById("managed-group-id");
@@ -106,6 +111,9 @@
     issuedInviteToken.value = "";
 
     groupMemberList.replaceChildren();
+    publicGroupSearchForm.reset();
+    publicGroupResults.replaceChildren();
+    setMessage(publicGroupSearchMessage, "برای جست‌وجو، اتصال سرور لازم است.");
     pendingRequestList.replaceChildren();
     bannedMemberList.replaceChildren();
     removedMemberList.replaceChildren();
@@ -507,6 +515,83 @@
       setMessage(groupMemberMessage, "ارتباط با سرور برقرار نشد.");
     } finally {
       button.disabled = false;
+    }
+  }
+
+  function renderPublicGroups(groups) {
+    publicGroupResults.replaceChildren();
+    if (!Array.isArray(groups) || groups.length === 0) {
+      setMessage(publicGroupSearchMessage, "گروه عمومی فعالی با این نام پیدا نشد.");
+      return;
+    }
+
+    for (const group of groups) {
+      if (!group || typeof group.id !== "string" || typeof group.name !== "string") continue;
+      const item = document.createElement("article");
+      item.className = "request-item";
+
+      const title = document.createElement("h3");
+      title.textContent = group.name;
+      const details = document.createElement("p");
+      const count = Number.isSafeInteger(group.activeMembers) && group.activeMembers >= 0
+        ? group.activeMembers : 0;
+      const capacity = Number.isSafeInteger(group.maxMembers) && group.maxMembers > 0
+        ? group.maxMembers : 0;
+      details.textContent = capacity
+        ? "اعضای فعال: " + count + " از " + capacity
+        : "اعضای فعال: " + count;
+
+      const id = document.createElement("p");
+      id.className = "code-text";
+      id.textContent = "شناسه گروه: " + group.id;
+
+      const requestButton = document.createElement("button");
+      requestButton.type = "button";
+      requestButton.textContent = "درخواست عضویت";
+      requestButton.addEventListener("click", () => {
+        requestGroupIdInput.value = group.id;
+        setMessage(membershipRequestMessage, "شناسه گروه انتخاب شد؛ برای ارسال درخواست، دکمه ارسال درخواست عضویت را بزنید.");
+        membershipRequestForm.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+
+      item.append(title, details, id, requestButton);
+      publicGroupResults.append(item);
+    }
+    setMessage(publicGroupSearchMessage, "تعداد گروه‌های پیدا شده: " + publicGroupResults.childElementCount);
+  }
+
+  async function searchPublicGroups(event) {
+    event.preventDefault();
+    const query = publicGroupSearchInput.value.trim();
+    if (query.length > 60) {
+      setMessage(publicGroupSearchMessage, "عبارت جست‌وجو نباید بیشتر از ۶۰ نویسه باشد.");
+      return;
+    }
+    if (!apiBase) {
+      setMessage(publicGroupSearchMessage, "سرور هنوز تنظیم نشده است؛ پس از راه‌اندازی سرور جست‌وجو فعال می‌شود.");
+      return;
+    }
+
+    publicGroupSearchButton.disabled = true;
+    setMessage(publicGroupSearchMessage, "در حال جست‌وجوی گروه‌های عمومی…");
+    publicGroupResults.replaceChildren();
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/discover?q=" + encodeURIComponent(query),
+        { method: "GET" }
+      );
+      if (!response.ok || !result.ok || !Array.isArray(result.groups)) {
+        setMessage(publicGroupSearchMessage,
+          response.status === 503
+            ? "سرویس جست‌وجوی گروه‌ها فعلاً در دسترس نیست."
+            : "جست‌وجوی گروه‌ها انجام نشد؛ دوباره تلاش کنید.");
+        return;
+      }
+      renderPublicGroups(result.groups);
+    } catch {
+      setMessage(publicGroupSearchMessage, "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید.");
+    } finally {
+      publicGroupSearchButton.disabled = false;
     }
   }
 
@@ -948,6 +1033,7 @@
 
   document.getElementById("logout-button").addEventListener("click", logout);
   form.addEventListener("submit", createGroup);
+  publicGroupSearchForm.addEventListener("submit", searchPublicGroups);
   inviteAcceptForm.addEventListener("submit", acceptInvite);
   membershipRequestForm.addEventListener("submit", sendMembershipRequest);
   loadMembersForm.addEventListener("submit", loadGroupMembers);
