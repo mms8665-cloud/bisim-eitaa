@@ -14,6 +14,7 @@
 
   const accountTools = document.getElementById("account-tools");
   const currentAccountId = document.getElementById("current-account-id");
+  const logoutMessage = document.getElementById("logout-message");
   const inviteAcceptForm = document.getElementById("invite-accept-form");
   const inviteTokenInput = document.getElementById("invite-token");
   const inviteAcceptButton = document.getElementById("accept-invite-button");
