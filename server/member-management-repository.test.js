@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { manageGroupMember, MemberManagementError } from "./member-management-repository.js";
+import { manageGroupMember, listBannedGroupMembers, MemberManagementError } from "./member-management-repository.js";
 
 const GROUP_ID = "123e4567-e89b-42d3-a456-426614174000";
 
@@ -142,4 +142,43 @@ test("inactive group and inactive actor cannot manage members", async () => {
     groupId: GROUP_ID, authenticatedUser: { id: "owner" },
     targetEitaaUserId: "member", action: "remove"
   }), "group_not_active");
+});
+
+test("banned roster returns only banned accounts and SQL restricts it to the active owner", async () => {
+  let captured;
+  const pool = {
+    async query(sql, values) {
+      captured = { sql, values };
+      return { rows: [{
+        eitaa_user_id: "blocked-user",
+        first_name: "کاربر",
+        username: "blocked",
+        updated_at: "2026-12-18T07:00:00.000Z"
+      }] };
+    }
+  };
+  const result = await listBannedGroupMembers(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" }
+  });
+  assert.deepEqual(captured.values, [GROUP_ID, "owner"]);
+  assert.match(captured.sql, /g\.owner_id = \$2/);
+  assert.match(captured.sql, /actor\.role = 'owner'/);
+  assert.match(captured.sql, /actor\.status = 'active'/);
+  assert.match(captured.sql, /g\.status = 'active'/);
+  assert.match(captured.sql, /gm\.status = 'banned'/);
+  assert.deepEqual(result.members[0], {
+    eitaaUserId: "blocked-user",
+    firstName: "کاربر",
+    username: "blocked",
+    bannedAt: "2026-12-18T07:00:00.000Z"
+  });
+});
+
+test("banned roster rejects malformed group identifiers before querying", async () => {
+  let queried = false;
+  const pool = { query: async () => { queried = true; return { rows: [] }; } };
+  await rejectsCode(listBannedGroupMembers(pool, {
+    groupId: "not-a-uuid", authenticatedUser: { id: "owner" }
+  }), "invalid_group_id");
+  assert.equal(queried, false);
 });
