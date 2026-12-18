@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS group_membership_requests (
     CHECK (status IN ('pending', 'approved', 'rejected')),
   requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   decided_at TIMESTAMPTZ,
-  decided_by TEXT REFERENCES users(eitaa_user_id) ON DELETE SET NULL,
+  decided_by TEXT REFERENCES users(eitaa_user_id) ON DELETE RESTRICT,
   CONSTRAINT group_membership_request_decision_state CHECK (
     (status = 'pending' AND decided_at IS NULL AND decided_by IS NULL) OR
     (status <> 'pending' AND decided_at IS NOT NULL AND decided_by IS NOT NULL)
