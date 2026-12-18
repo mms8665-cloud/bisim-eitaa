@@ -21,7 +21,9 @@ function sendJson(response, status, payload) {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer"
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
   });
   response.end(JSON.stringify(payload));
 }
@@ -662,6 +664,12 @@ const server = http.createServer(async (request, response) => {
   }
   return sendJson(response, 404, { ok: false, error: "not_found" });
 });
+
+// Bound slow headers and request bodies to reduce slow-client resource exhaustion.
+server.headersTimeout = 15_000;
+server.requestTimeout = 30_000;
+server.keepAliveTimeout = 5_000;
+server.maxHeadersCount = 100;
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`Bisim Eitaa API listening on port ${PORT}`);
