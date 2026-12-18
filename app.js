@@ -9,13 +9,40 @@
   const existingGroup = document.getElementById("existing-group");
   const existingGroupName = document.getElementById("existing-group-name");
   const existingGroupDetails = document.getElementById("existing-group-details");
+  const existingGroupId = document.getElementById("existing-group-id");
   const existingGroupStatus = document.getElementById("existing-group-status");
+
+  const accountTools = document.getElementById("account-tools");
+  const currentAccountId = document.getElementById("current-account-id");
+  const inviteAcceptForm = document.getElementById("invite-accept-form");
+  const inviteTokenInput = document.getElementById("invite-token");
+  const inviteAcceptButton = document.getElementById("accept-invite-button");
+  const inviteAcceptMessage = document.getElementById("invite-accept-message");
+  const membershipRequestForm = document.getElementById("membership-request-form");
+  const requestGroupIdInput = document.getElementById("request-group-id");
+  const sendRequestButton = document.getElementById("send-request-button");
+  const membershipRequestMessage = document.getElementById("membership-request-message");
+
+  const managementTools = document.getElementById("group-management-tools");
+  const managedGroupIdInput = document.getElementById("managed-group-id");
+  const invitedUserIdInput = document.getElementById("invited-eitaa-user-id");
+  const createInviteForm = document.getElementById("create-invite-form");
+  const createInviteButton = document.getElementById("create-invite-button");
+  const createInviteMessage = document.getElementById("create-invite-message");
+  const inviteResult = document.getElementById("invite-result");
+  const issuedInviteToken = document.getElementById("issued-invite-token");
+  const loadRequestsButton = document.getElementById("load-requests-button");
+  const requestListMessage = document.getElementById("request-list-message");
+  const pendingRequestList = document.getElementById("pending-request-list");
+
   const webApp = window.Eitaa && window.Eitaa.WebApp;
   const apiBase = (window.BISIM_API_BASE || "").replace(/\/$/, "");
 
-  // Keep the bearer token in memory only. Never write it to localStorage,
-  // sessionStorage, the page URL, or the console.
+  // Session tokens remain in memory only. They are never placed in URLs,
+  // browser storage, page markup, or console output.
   let sessionToken = "";
+  let currentEitaaUserId = "";
+  let currentGroup = null;
   let groupCreated = false;
 
   function show(message, description) {
@@ -23,23 +50,31 @@
     details.textContent = description;
   }
 
-  function enableGroupForm(enabled) {
-    fields.disabled = !enabled;
-    formMessage.textContent = enabled
-      ? "ورود شما تأیید شد؛ اکنون می‌توانید گروه خود را ایجاد کنید."
-      : "برای فعال شدن فرم، ورود ایتا و اتصال سرور لازم است.";
+  function setMessage(element, message) {
+    element.textContent = message || "";
   }
 
-  function errorMessage(code) {
-    const messages = {
-      group_creation_limit_reached: "این حساب قبلاً یک گروه ایجاد کرده است و امکان ساخت گروه دیگری ندارد.",
-      invalid_group_name: "نام گروه معتبر نیست؛ نامی بین ۱ تا ۶۰ نویسه وارد کنید.",
-      invalid_group_category: "دسته‌بندی انتخاب‌شده معتبر نیست.",
-      invalid_group_visibility: "نحوه عضویت انتخاب‌شده معتبر نیست.",
-      session_required: "نشست ورود پیدا نشد؛ برنامک را دوباره از داخل ایتا باز کنید.",
-      session_invalid_or_expired: "نشست ورود معتبر نیست یا منقضی شده است؛ دوباره وارد شوید."
-    };
-    return messages[code] || "ایجاد گروه انجام نشد. اتصال سرور را بررسی کنید و دوباره تلاش کنید.";
+  function enableGroupForm(enabled) {
+    fields.disabled = !enabled;
+    if (enabled) {
+      setMessage(formMessage, "ورود شما تأیید شد؛ اکنون می‌توانید گروه خود را ایجاد کنید.");
+    } else {
+      setMessage(formMessage, "برای فعال شدن فرم، ورود ایتا و اتصال سرور لازم است.");
+    }
+  }
+
+  function setAuthenticatedToolsVisible(visible) {
+    accountTools.hidden = !visible;
+    managementTools.hidden = !visible;
+  }
+
+  function disableAuthenticatedSession() {
+    sessionToken = "";
+    currentEitaaUserId = "";
+    currentGroup = null;
+    setAuthenticatedToolsVisible(false);
+    enableGroupForm(false);
+    show("نیاز به ورود مجدد", "نشست معتبر نیست؛ برنامک را دوباره از داخل ایتا باز کنید.");
   }
 
   async function readJson(response) {
@@ -47,6 +82,65 @@
       return await response.json();
     } catch {
       return {};
+    }
+  }
+
+  async function apiRequest(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (sessionToken) headers.Authorization = "Bearer " + sessionToken;
+    const response = await fetch(apiBase + path, {
+      ...options,
+      headers,
+      cache: "no-store",
+      credentials: "omit"
+    });
+    const result = await readJson(response);
+    if (response.status === 401) {
+      disableAuthenticatedSession();
+    }
+    return { response, result };
+  }
+
+  function groupErrorMessage(code) {
+    const messages = {
+      group_creation_limit_reached: "این حساب قبلاً یک گروه ایجاد کرده است و امکان ساخت گروه دیگری ندارد.",
+      invalid_group_name: "نام گروه معتبر نیست؛ نامی بین ۱ تا ۶۰ نویسه وارد کنید.",
+      invalid_group_category: "دسته‌بندی انتخاب‌شده معتبر نیست.",
+      invalid_group_visibility: "نحوه عضویت انتخاب‌شده معتبر نیست."
+    };
+    return messages[code] || "ایجاد گروه انجام نشد. اتصال سرور را بررسی کنید و دوباره تلاش کنید.";
+  }
+
+  async function copyText(value, messageElement) {
+    if (!value) {
+      setMessage(messageElement, "متنی برای کپی وجود ندارد.");
+      return;
+    }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(value);
+        setMessage(messageElement, "کپی شد.");
+        return;
+      }
+    } catch {
+      // Continue with the selection fallback for embedded browsers.
+    }
+
+    try {
+      const temporary = document.createElement("textarea");
+      temporary.value = value;
+      temporary.setAttribute("readonly", "");
+      temporary.style.position = "fixed";
+      temporary.style.opacity = "0";
+      document.body.appendChild(temporary);
+      temporary.select();
+      const copied = document.execCommand("copy");
+      temporary.remove();
+      setMessage(messageElement, copied
+        ? "کپی شد."
+        : "کپی خودکار در این محیط در دسترس نیست؛ متن را انتخاب و کپی کنید.");
+    } catch {
+      setMessage(messageElement, "کپی خودکار در این محیط در دسترس نیست؛ متن را انتخاب و کپی کنید.");
     }
   }
 
@@ -70,39 +164,32 @@
       deleted: "حذف‌شده"
     };
 
+    currentGroup = group;
+    groupCreated = true;
     existingGroupName.textContent = group.name || "گروه شما";
     existingGroupDetails.textContent = [
       categories[group.category] || "دسته‌بندی ثبت‌شده",
       visibilities[group.visibility] || "نحوه عضویت ثبت‌شده",
       "ظرفیت: " + (Number.isSafeInteger(group.maxMembers) ? group.maxMembers : 20) + " عضو"
     ].join(" • ");
+    existingGroupId.textContent = group.id || "";
     existingGroupStatus.textContent = "وضعیت: " + (states[group.status] || "نامشخص");
     existingGroup.hidden = false;
     form.hidden = true;
     fields.disabled = true;
-    formMessage.textContent = "این حساب قبلاً گروه خود را ایجاد کرده است.";
+    managedGroupIdInput.value = group.id || "";
+    setMessage(formMessage, "این حساب قبلاً گروه خود را ایجاد کرده است.");
   }
 
   async function loadMyGroup() {
     try {
-      const response = await fetch(apiBase + "/api/v1/groups/mine", {
-        method: "GET",
-        headers: { "Authorization": "Bearer " + sessionToken },
-        cache: "no-store",
-        credentials: "omit"
+      const { response, result } = await apiRequest("/api/v1/groups/mine", {
+        method: "GET"
       });
-      const result = await readJson(response);
 
-      if (response.status === 401) {
-        sessionToken = "";
-        enableGroupForm(false);
-        formMessage.textContent = "نشست معتبر نیست؛ برنامک را دوباره از داخل ایتا باز کنید.";
-        show("نیاز به ورود مجدد", "نشست ورود معتبر نیست یا منقضی شده است.");
-        return;
-      }
       if (!response.ok || !result.ok) {
         enableGroupForm(false);
-        formMessage.textContent = "اطلاعات گروه از سرور دریافت نشد.";
+        setMessage(formMessage, "اطلاعات گروه از سرور دریافت نشد.");
         show("دریافت اطلاعات گروه ناموفق بود", "اتصال سرور یا پایگاه داده را بررسی کنید و دوباره وارد شوید.");
         return;
       }
@@ -117,14 +204,17 @@
             "این حساب قبلاً گروه خود را ایجاد کرده است؛ وضعیت فعلی را از مدیر سامانه پیگیری کنید.");
         }
       } else {
+        currentGroup = null;
+        groupCreated = false;
         existingGroup.hidden = true;
         form.hidden = false;
+        managedGroupIdInput.value = "";
         enableGroupForm(true);
-        show("ورود با موفقیت تأیید شد", "هنوز گروهی با این حساب ایجاد نشده است؛ می‌توانید گروه خود را بسازید.");
+        show("ورود با موفقیت تأیید شد", "هنوز گروهی با این حساب ایجاد نشده است؛ می‌توانید گروه خود را بسازید یا به گروه دیگری درخواست عضویت بدهید.");
       }
     } catch {
       enableGroupForm(false);
-      formMessage.textContent = "ارتباط با سرور برقرار نشد.";
+      setMessage(formMessage, "ارتباط با سرور برقرار نشد.");
       show("دریافت اطلاعات گروه ناموفق بود", "پس از بررسی اتصال دوباره تلاش کنید.");
     }
   }
@@ -136,7 +226,7 @@
     const name = nameInput.value.trim();
     if (!name) {
       nameInput.focus();
-      formMessage.textContent = "لطفاً نام گروه را وارد کنید.";
+      setMessage(formMessage, "لطفاً نام گروه را وارد کنید.");
       return;
     }
 
@@ -148,36 +238,24 @@
 
     createButton.disabled = true;
     createButton.textContent = "در حال ایجاد گروه…";
-    formMessage.textContent = "درخواست به سرور ارسال شد.";
+    setMessage(formMessage, "درخواست به سرور ارسال شد.");
 
     try {
-      const response = await fetch(apiBase + "/api/v1/groups", {
+      const { response, result } = await apiRequest("/api/v1/groups", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": "Bearer " + sessionToken
-        },
-        cache: "no-store",
-        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
-      const result = await readJson(response);
 
       if (!response.ok || !result.ok || !result.group) {
-        formMessage.textContent = errorMessage(result.error);
-        if (response.status === 401) {
-          sessionToken = "";
-          enableGroupForm(false);
-          show("نیاز به ورود مجدد", "نشست معتبر نیست؛ برنامک را دوباره از داخل ایتا باز کنید.");
-        }
+        setMessage(formMessage, groupErrorMessage(result.error));
         return;
       }
 
-      groupCreated = true;
       renderExistingGroup(result.group);
       show("گروه با موفقیت ایجاد شد", "گروه شما ذخیره شد و از دفعات بعد نیز در همین بخش نمایش داده می‌شود.");
     } catch {
-      formMessage.textContent = "ارتباط با سرور برقرار نشد. پس از بررسی اتصال دوباره تلاش کنید.";
+      setMessage(formMessage, "ارتباط با سرور برقرار نشد. پس از بررسی اتصال دوباره تلاش کنید.");
     } finally {
       if (!groupCreated) {
         createButton.disabled = false;
@@ -186,8 +264,250 @@
     }
   }
 
+  async function acceptInvite(event) {
+    event.preventDefault();
+    if (!sessionToken) return;
+
+    const token = inviteTokenInput.value.trim();
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      setMessage(inviteAcceptMessage, "کد دعوت باید دقیقاً ۴۳ نویسه معتبر داشته باشد.");
+      inviteTokenInput.focus();
+      return;
+    }
+
+    inviteAcceptButton.disabled = true;
+    inviteAcceptButton.textContent = "در حال بررسی دعوت…";
+    setMessage(inviteAcceptMessage, "کد دعوت در حال بررسی است.");
+
+    try {
+      const { response, result } = await apiRequest("/api/v1/invites/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token })
+      });
+      if (!response.ok || !result.ok) {
+        const messages = {
+          invite_wrong_account: "این دعوت برای حساب ایتای دیگری صادر شده است.",
+          invite_expired: "اعتبار این دعوت به پایان رسیده است.",
+          invite_already_used: "این دعوت قبلاً استفاده شده است.",
+          invite_not_found: "کد دعوت معتبر نیست یا باطل شده است.",
+          member_banned: "این حساب از عضویت در گروه مسدود شده است.",
+          group_full: "ظرفیت گروه تکمیل است.",
+          already_member: "این حساب هم‌اکنون عضو گروه است."
+        };
+        setMessage(inviteAcceptMessage, messages[result.error] || "پذیرش دعوت انجام نشد؛ وضعیت اتصال و کد را بررسی کنید.");
+        return;
+      }
+
+      inviteTokenInput.value = "";
+      setMessage(inviteAcceptMessage,
+        "با موفقیت به گروه «" + (result.membership.groupName || "گروه") + "» پیوستید.");
+      show("عضویت با دعوت انجام شد", "حساب ایتای شما به گروه دعوت‌کننده اضافه شد.");
+    } catch {
+      setMessage(inviteAcceptMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      inviteAcceptButton.disabled = false;
+      inviteAcceptButton.textContent = "پذیرش دعوت و عضویت";
+    }
+  }
+
+  async function sendMembershipRequest(event) {
+    event.preventDefault();
+    if (!sessionToken) return;
+
+    const groupId = requestGroupIdInput.value.trim();
+    sendRequestButton.disabled = true;
+    sendRequestButton.textContent = "در حال ارسال درخواست…";
+    setMessage(membershipRequestMessage, "درخواست به سرور ارسال شد.");
+
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/requests",
+        { method: "POST" }
+      );
+      if (!response.ok || !result.ok) {
+        const messages = {
+          group_not_open_for_requests: "این گروه خصوصی است و فقط با دعوت می‌توان به آن پیوست.",
+          group_not_found: "گروهی با این شناسه پیدا نشد.",
+          member_banned: "این حساب از عضویت در گروه مسدود شده است.",
+          already_member: "این حساب هم‌اکنون عضو گروه است.",
+          group_not_active: "این گروه در حال حاضر فعال نیست."
+        };
+        setMessage(membershipRequestMessage, messages[result.error] || "ارسال درخواست انجام نشد؛ شناسه گروه را بررسی کنید.");
+        return;
+      }
+
+      setMessage(membershipRequestMessage, result.request.alreadyPending
+        ? "درخواست قبلی شما هنوز در انتظار بررسی مدیر گروه است."
+        : "درخواست عضویت ارسال شد و پس از تأیید مدیر فعال می‌شود.");
+    } catch {
+      setMessage(membershipRequestMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      sendRequestButton.disabled = false;
+      sendRequestButton.textContent = "ارسال درخواست عضویت";
+    }
+  }
+
+  async function createInvite(event) {
+    event.preventDefault();
+    if (!sessionToken) return;
+
+    const groupId = managedGroupIdInput.value.trim();
+    const invitedEitaaUserId = invitedUserIdInput.value.trim();
+    createInviteButton.disabled = true;
+    createInviteButton.textContent = "در حال صدور دعوت…";
+    inviteResult.hidden = true;
+    setMessage(createInviteMessage, "درخواست صدور دعوت به سرور ارسال شد.");
+
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/invites",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ invitedEitaaUserId })
+        }
+      );
+      if (!response.ok || !result.ok || !result.invitation) {
+        const messages = {
+          invite_permission_denied: "صدور دعوت فقط برای مدیر اصلی یا معاون فعال مجاز است.",
+          member_banned: "این حساب از عضویت در گروه مسدود شده است.",
+          already_member: "این حساب هم‌اکنون عضو گروه است.",
+          group_not_found: "گروهی با این شناسه پیدا نشد.",
+          group_not_active: "گروه در حال حاضر فعال نیست.",
+          cannot_invite_self: "نمی‌توانید برای حساب خودتان دعوت صادر کنید."
+        };
+        setMessage(createInviteMessage, messages[result.error] || "صدور دعوت انجام نشد؛ شناسه‌ها و سطح دسترسی را بررسی کنید.");
+        return;
+      }
+
+      issuedInviteToken.value = result.invitation.token;
+      inviteResult.hidden = false;
+      invitedUserIdInput.value = "";
+      setMessage(createInviteMessage,
+        "کد دعوت برای حساب " + result.invitation.invitedEitaaUserId + " صادر شد؛ اعتبار آن ۷ روز است.");
+    } catch {
+      setMessage(createInviteMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      createInviteButton.disabled = false;
+      createInviteButton.textContent = "صدور کد دعوت اختصاصی";
+    }
+  }
+
+  function addRequestItem(request) {
+    const item = document.createElement("article");
+    item.className = "request-item";
+
+    const name = document.createElement("h3");
+    name.textContent = request.firstName || request.username || "عضو درخواست‌دهنده";
+    const identity = document.createElement("p");
+    identity.textContent = "شناسه ایتا: " + request.eitaaUserId;
+    const requestId = document.createElement("p");
+    requestId.textContent = "شناسه درخواست: " + request.id;
+    item.append(name, identity, requestId);
+
+    const actions = document.createElement("div");
+    actions.className = "inline-actions";
+
+    const approveButton = document.createElement("button");
+    approveButton.type = "button";
+    approveButton.textContent = "تأیید عضویت";
+    approveButton.addEventListener("click", () => decideRequest(request.id, "approve", approveButton));
+
+    const rejectButton = document.createElement("button");
+    rejectButton.type = "button";
+    rejectButton.className = "secondary";
+    rejectButton.textContent = "رد درخواست";
+    rejectButton.addEventListener("click", () => decideRequest(request.id, "reject", rejectButton));
+
+    actions.append(approveButton, rejectButton);
+    item.append(actions);
+    pendingRequestList.append(item);
+  }
+
+  async function loadPendingRequests() {
+    if (!sessionToken) return;
+
+    const groupId = managedGroupIdInput.value.trim();
+    if (!groupId) {
+      setMessage(requestListMessage, "ابتدا شناسه گروه را وارد کنید.");
+      return;
+    }
+
+    loadRequestsButton.disabled = true;
+    setMessage(requestListMessage, "در حال دریافت درخواست‌ها…");
+    pendingRequestList.replaceChildren();
+
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/requests",
+        { method: "GET" }
+      );
+      if (!response.ok || !result.ok) {
+        const messages = {
+          request_permission_denied: "فقط مدیر اصلی یا معاون فعال می‌تواند درخواست‌ها را مشاهده کند.",
+          group_not_found: "گروهی با این شناسه پیدا نشد.",
+          group_not_active: "گروه در حال حاضر فعال نیست."
+        };
+        setMessage(requestListMessage, messages[result.error] || "دریافت درخواست‌ها انجام نشد.");
+        return;
+      }
+
+      if (!Array.isArray(result.requests) || result.requests.length === 0) {
+        setMessage(requestListMessage, "درخواست در انتظار بررسی وجود ندارد.");
+        return;
+      }
+
+      setMessage(requestListMessage, result.requests.length + " درخواست در انتظار بررسی است.");
+      result.requests.forEach(addRequestItem);
+    } catch {
+      setMessage(requestListMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      loadRequestsButton.disabled = false;
+    }
+  }
+
+  async function decideRequest(requestId, decision, button) {
+    if (!sessionToken) return;
+    button.disabled = true;
+    setMessage(requestListMessage, decision === "approve" ? "در حال تأیید عضویت…" : "در حال رد درخواست…");
+
+    try {
+      const groupId = managedGroupIdInput.value.trim();
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/requests/" +
+          encodeURIComponent(requestId) + "/decision",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision })
+        }
+      );
+      if (!response.ok || !result.ok) {
+        const messages = {
+          request_permission_denied: "شما مجوز بررسی درخواست را ندارید.",
+          request_already_decided: "این درخواست قبلاً بررسی شده است.",
+          member_banned: "عضویت این حساب مسدود است.",
+          group_full: "ظرفیت گروه تکمیل است."
+        };
+        setMessage(requestListMessage, messages[result.error] || "ثبت تصمیم انجام نشد.");
+        return;
+      }
+
+      setMessage(requestListMessage, decision === "approve"
+        ? (result.request.memberAdded ? "عضویت تأیید و عضو اضافه شد." : "درخواست تأیید شد؛ این حساب از قبل عضو گروه بود.")
+        : "درخواست عضویت رد شد.");
+      await loadPendingRequests();
+    } catch {
+      setMessage(requestListMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function authenticate() {
     enableGroupForm(false);
+    setAuthenticatedToolsVisible(false);
 
     if (!webApp) {
       show("در انتظار اجرای ایتا", "برای دریافت اطلاعات ورود، برنامک را از داخل پیام‌رسان ایتا باز کنید.");
@@ -204,8 +524,8 @@
     }
 
     if (!apiBase) {
-      show("اتصال سرور هنوز تنظیم نشده", "رابط ساخت گروه آماده است؛ پس از ثبت نشانی سرور و راه‌اندازی پایگاه داده، ورود و ایجاد گروه فعال می‌شود.");
-      formMessage.textContent = "پیش‌نمایش فرم فعال است؛ برای ایجاد واقعی گروه هنوز اتصال سرور لازم است.";
+      show("اتصال سرور هنوز تنظیم نشده", "رابط برنامک آماده است؛ پس از ثبت نشانی سرور و راه‌اندازی پایگاه داده، ورود و عضویت فعال می‌شود.");
+      setMessage(formMessage, "برای ایجاد گروه، پذیرش دعوت یا درخواست عضویت هنوز اتصال سرور لازم است.");
       return;
     }
 
@@ -222,10 +542,10 @@
 
       if (!response.ok || !result.authenticated ||
           !result.session || typeof result.session.token !== "string" ||
-          !result.session.token) {
+          !result.session.token || !result.user || !result.user.id) {
         if (response.status === 503) {
           show("سرور هنوز آماده نیست", "ورود ایتا دریافت شد، اما سرویس احراز هویت یا پایگاه داده در دسترس نیست.");
-          formMessage.textContent = "ایجاد گروه پس از آماده شدن سرور و پایگاه داده فعال می‌شود.";
+          setMessage(formMessage, "امکانات گروه پس از آماده شدن سرور و پایگاه داده فعال می‌شوند.");
         } else {
           show("ورود تأیید نشد", "اطلاعات ورود معتبر نیست یا تنظیمات سرور کامل نشده است. برنامک را دوباره باز کنید.");
         }
@@ -233,16 +553,29 @@
       }
 
       sessionToken = result.session.token;
-      const name = result.user && result.user.firstName ? result.user.firstName : "کاربر ایتا";
-      show("ورود با موفقیت تأیید شد", "سلام " + name + "؛ در حال دریافت وضعیت گروه شما هستیم.");
+      currentEitaaUserId = String(result.user.id);
+      currentAccountId.textContent = currentEitaaUserId;
+      setAuthenticatedToolsVisible(true);
+      show("ورود با موفقیت تأیید شد", "سلام " + (result.user.firstName || "کاربر ایتا") + "؛ در حال دریافت وضعیت گروه شما هستیم.");
       await loadMyGroup();
     } catch {
       show("سرور در دسترس نیست", "اتصال به سرور برقرار نشد. پس از راه‌اندازی میزبان دوباره تلاش کنید.");
-      formMessage.textContent = "ایجاد گروه تا برقراری اتصال سرور غیرفعال است.";
+      setMessage(formMessage, "امکانات گروه تا برقراری اتصال سرور غیرفعال هستند.");
     }
   }
 
   form.addEventListener("submit", createGroup);
+  inviteAcceptForm.addEventListener("submit", acceptInvite);
+  membershipRequestForm.addEventListener("submit", sendMembershipRequest);
+  createInviteForm.addEventListener("submit", createInvite);
+  document.getElementById("copy-account-id").addEventListener("click", () =>
+    copyText(currentEitaaUserId, inviteAcceptMessage));
+  document.getElementById("copy-group-id").addEventListener("click", () =>
+    copyText(existingGroupId.textContent, formMessage));
+  document.getElementById("copy-invite-token").addEventListener("click", () =>
+    copyText(issuedInviteToken.value, createInviteMessage));
+  loadRequestsButton.addEventListener("click", loadPendingRequests);
+
   authenticate().catch(function () {
     show("خطا در راه‌اندازی برنامک", "لطفاً برنامک را دوباره از داخل ایتا باز کنید.");
   });
