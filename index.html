@@ -107,6 +107,18 @@
       </form>
     </section>
 
+    <section class="panel" id="public-group-discovery" aria-labelledby="public-group-discovery-title">
+      <h2 id="public-group-discovery-title">پیدا کردن گروه عمومی</h2>
+      <p class="hint">فقط گروه‌های عمومی و فعال نمایش داده می‌شوند. برای عضویت، باید درخواست خود را برای تأیید مدیر گروه ارسال کنید.</p>
+      <form id="public-group-search-form">
+        <label for="public-group-search">جست‌وجو بر اساس نام گروه</label>
+        <input id="public-group-search" name="q" type="search" maxlength="60" autocomplete="off" placeholder="نام گروه را وارد کنید">
+        <button id="public-group-search-button" type="submit">جست‌وجوی گروه‌ها</button>
+        <p id="public-group-search-message" class="message" aria-live="polite">برای جست‌وجو، اتصال سرور لازم است.</p>
+      </form>
+      <div id="public-group-results" class="request-list" aria-live="polite"></div>
+    </section>
+
     <section class="panel" id="account-tools" hidden aria-labelledby="account-tools-title">
       <h2 id="account-tools-title">عضویت و دعوت</h2>
       <p class="hint">شناسه حساب ایتای خود را برای دریافت دعوت اختصاصی در اختیار مدیر گروه قرار دهید.</p>
