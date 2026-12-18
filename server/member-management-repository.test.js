@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { manageGroupMember, listBannedGroupMembers, MemberManagementError } from "./member-management-repository.js";
+import { manageGroupMember, listBannedGroupMembers, listRemovedGroupMembers, MemberManagementError } from "./member-management-repository.js";
 
 const GROUP_ID = "123e4567-e89b-42d3-a456-426614174000";
 
@@ -171,6 +171,35 @@ test("banned roster returns only banned accounts and SQL restricts it to the act
     firstName: "کاربر",
     username: "blocked",
     bannedAt: "2026-12-18T07:00:00.000Z"
+  });
+});
+
+test("removed roster is visible only to active owners and deputies and excludes banned accounts", async () => {
+  let captured;
+  const pool = {
+    async query(sql, values) {
+      captured = { sql, values };
+      return { rows: [{
+        eitaa_user_id: "removed-user",
+        first_name: "کاربر خارج‌شده",
+        username: "former_member",
+        updated_at: "2026-12-18T07:00:00.000Z"
+      }] };
+    }
+  };
+  const result = await listRemovedGroupMembers(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "deputy" }
+  });
+  assert.deepEqual(captured.values, [GROUP_ID, "deputy"]);
+  assert.match(captured.sql, /actor\.role IN \('owner', 'deputy'\)/);
+  assert.match(captured.sql, /actor\.status = 'active'/);
+  assert.match(captured.sql, /g\.status = 'active'/);
+  assert.match(captured.sql, /gm\.status = 'removed'/);
+  assert.deepEqual(result.members[0], {
+    eitaaUserId: "removed-user",
+    firstName: "کاربر خارج‌شده",
+    username: "former_member",
+    removedAt: "2026-12-18T07:00:00.000Z"
   });
 });
 
