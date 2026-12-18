@@ -172,6 +172,73 @@ export async function manageGroupMember(pool, input) {
 
 
 /**
+ * Allows an active non-owner member to leave a group.
+ * The group lock serializes this with ownership transfer and other membership changes.
+ */
+export async function leaveGroup(pool, input) {
+  if (!pool || typeof pool.connect !== "function") {
+    throw new MemberManagementError("database_not_configured");
+  }
+  const actorId = normalizeUser(input?.authenticatedUser);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const groupResult = await client.query(
+      "SELECT id, owner_id, status FROM groups WHERE id = $1 FOR UPDATE",
+      [groupId]
+    );
+    const group = groupResult.rows[0];
+    if (!group) throw new MemberManagementError("group_not_found");
+    if (group.status !== "active") throw new MemberManagementError("group_not_active");
+
+    const actorResult = await client.query(
+      `SELECT role, status FROM group_memberships
+       WHERE group_id = $1 AND eitaa_user_id = $2 FOR UPDATE`,
+      [groupId, actorId]
+    );
+    const actor = actorResult.rows[0];
+    if (!actor || actor.status !== "active") {
+      throw new MemberManagementError("actor_not_active_member");
+    }
+    if (group.owner_id === actorId || actor.role === "owner") {
+      throw new MemberManagementError("owner_must_transfer_first");
+    }
+
+    await client.query(
+      `UPDATE group_memberships
+       SET status = 'left', role = 'member', updated_at = NOW()
+       WHERE group_id = $1 AND eitaa_user_id = $2 AND status = 'active'`,
+      [groupId, actorId]
+    );
+    await client.query(
+      `UPDATE group_invites SET used_at = NOW()
+       WHERE group_id = $1 AND invited_eitaa_user_id = $2 AND used_at IS NULL`,
+      [groupId, actorId]
+    );
+    await client.query(
+      `UPDATE group_membership_requests
+       SET status = 'rejected', decided_by = $2, decided_at = NOW()
+       WHERE group_id = $1 AND eitaa_user_id = $2 AND status = 'pending'`,
+      [groupId, actorId]
+    );
+    await client.query(
+      `INSERT INTO group_audit_log (group_id, actor_eitaa_user_id, event_type, details)
+       VALUES ($1, $2, 'member_left', '{}'::jsonb)`,
+      [groupId, actorId]
+    );
+    await client.query("COMMIT");
+    return { groupId, eitaaUserId: actorId, left: true };
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+
+/**
  * Lists removed (not banned) accounts for active group owners and deputies.
  * Authorization is enforced in the same query that reads account details.
  */
