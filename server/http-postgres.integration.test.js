@@ -375,7 +375,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         const capacityRequestId = (await capacityRequest.json()).request.id;
 
         const limitUpdate = await pool.query(
-          "UPDATE groups SET max_members = 2 WHERE id = $1",
+          "UPDATE groups SET max_members = 1 WHERE id = $1",
           [groupId]
         );
         assert.equal(limitUpdate.rowCount, 1);
