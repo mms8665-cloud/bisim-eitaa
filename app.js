@@ -6,6 +6,10 @@
   const formMessage = document.getElementById("form-message");
   const createButton = document.getElementById("create-group-button");
   const nameInput = document.getElementById("group-name");
+  const existingGroup = document.getElementById("existing-group");
+  const existingGroupName = document.getElementById("existing-group-name");
+  const existingGroupDetails = document.getElementById("existing-group-details");
+  const existingGroupStatus = document.getElementById("existing-group-status");
   const webApp = window.Eitaa && window.Eitaa.WebApp;
   const apiBase = (window.BISIM_API_BASE || "").replace(/\/$/, "");
 
@@ -43,6 +47,79 @@
       return await response.json();
     } catch {
       return {};
+    }
+  }
+
+  function renderExistingGroup(group) {
+    const categories = {
+      factory: "کارخانه و تولید",
+      workshop: "کارگاه و پروژه ساختمانی",
+      warehouse: "انبار و لجستیک",
+      security: "حراست و نگهبانی",
+      services: "خدمات و پشتیبانی",
+      other: "سایر"
+    };
+    const visibilities = {
+      private: "خصوصی؛ فقط با دعوت",
+      approval: "عضویت با درخواست و تأیید",
+      public: "عمومی؛ قابل جست‌وجو با تأیید مدیر"
+    };
+    const states = {
+      active: "فعال",
+      suspended: "معلق",
+      deleted: "حذف‌شده"
+    };
+
+    existingGroupName.textContent = group.name || "گروه شما";
+    existingGroupDetails.textContent = [
+      categories[group.category] || "دسته‌بندی ثبت‌شده",
+      visibilities[group.visibility] || "نحوه عضویت ثبت‌شده",
+      "ظرفیت: " + (Number.isSafeInteger(group.maxMembers) ? group.maxMembers : 20) + " عضو"
+    ].join(" • ");
+    existingGroupStatus.textContent = "وضعیت: " + (states[group.status] || "نامشخص");
+    existingGroup.hidden = false;
+    form.hidden = true;
+    fields.disabled = true;
+    formMessage.textContent = "این حساب قبلاً گروه خود را ایجاد کرده است.";
+  }
+
+  async function loadMyGroup() {
+    try {
+      const response = await fetch(apiBase + "/api/v1/groups/mine", {
+        method: "GET",
+        headers: { "Authorization": "Bearer " + sessionToken },
+        cache: "no-store",
+        credentials: "omit"
+      });
+      const result = await readJson(response);
+
+      if (response.status === 401) {
+        sessionToken = "";
+        enableGroupForm(false);
+        formMessage.textContent = "نشست معتبر نیست؛ برنامک را دوباره از داخل ایتا باز کنید.";
+        show("نیاز به ورود مجدد", "نشست ورود معتبر نیست یا منقضی شده است.");
+        return;
+      }
+      if (!response.ok || !result.ok) {
+        enableGroupForm(false);
+        formMessage.textContent = "اطلاعات گروه از سرور دریافت نشد.";
+        show("دریافت اطلاعات گروه ناموفق بود", "اتصال سرور یا پایگاه داده را بررسی کنید و دوباره وارد شوید.");
+        return;
+      }
+
+      if (result.group) {
+        renderExistingGroup(result.group);
+        show("گروه شما آماده است", "اطلاعات گروه از سرور دریافت شد.");
+      } else {
+        existingGroup.hidden = true;
+        form.hidden = false;
+        enableGroupForm(true);
+        show("ورود با موفقیت تأیید شد", "هنوز گروهی با این حساب ایجاد نشده است؛ می‌توانید گروه خود را بسازید.");
+      }
+    } catch {
+      enableGroupForm(false);
+      formMessage.textContent = "ارتباط با سرور برقرار نشد.";
+      show("دریافت اطلاعات گروه ناموفق بود", "پس از بررسی اتصال دوباره تلاش کنید.");
     }
   }
 
@@ -91,10 +168,8 @@
       }
 
       groupCreated = true;
-      fields.disabled = true;
-      createButton.textContent = "گروه ایجاد شد";
-      formMessage.textContent = "گروه «" + (result.group.name || name) + "» با موفقیت ایجاد شد.";
-      show("گروه با موفقیت ایجاد شد", "مرحله ساخت گروه انجام شد. امکانات مدیریت اعضا در مراحل بعدی اضافه می‌شود.");
+      renderExistingGroup(result.group);
+      show("گروه با موفقیت ایجاد شد", "گروه شما ذخیره شد و از دفعات بعد نیز در همین بخش نمایش داده می‌شود.");
     } catch {
       formMessage.textContent = "ارتباط با سرور برقرار نشد. پس از بررسی اتصال دوباره تلاش کنید.";
     } finally {
@@ -153,8 +228,8 @@
 
       sessionToken = result.session.token;
       const name = result.user && result.user.firstName ? result.user.firstName : "کاربر ایتا";
-      show("ورود با موفقیت تأیید شد", "سلام " + name + "؛ می‌توانید گروه خود را ایجاد کنید.");
-      enableGroupForm(true);
+      show("ورود با موفقیت تأیید شد", "سلام " + name + "؛ در حال دریافت وضعیت گروه شما هستیم.");
+      await loadMyGroup();
     } catch {
       show("سرور در دسترس نیست", "اتصال به سرور برقرار نشد. پس از راه‌اندازی میزبان دوباره تلاش کنید.");
       formMessage.textContent = "ایجاد گروه تا برقراری اتصال سرور غیرفعال است.";
