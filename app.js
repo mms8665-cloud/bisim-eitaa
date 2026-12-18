@@ -405,6 +405,15 @@
     const currentMember = roster.members.find(member => member.eitaaUserId === currentEitaaUserId);
     const actorRole = currentMember?.role || "member";
 
+    if (currentMember && currentMember.role !== "owner") {
+      const leaveButton = document.createElement("button");
+      leaveButton.type = "button";
+      leaveButton.className = "secondary";
+      leaveButton.textContent = "ترک گروه";
+      leaveButton.addEventListener("click", () => leaveCurrentGroup(roster.groupId, leaveButton));
+      groupMemberList.append(leaveButton);
+    }
+
     for (const member of roster.members) {
       const item = document.createElement("article");
       item.className = "request-item";
@@ -434,6 +443,31 @@
         item.append(actions);
       }
       groupMemberList.append(item);
+    }
+  }
+
+  async function leaveCurrentGroup(groupId, button) {
+    if (!window.confirm("از این گروه خارج می‌شوید؟ برای عضویت دوباره باید دعوت یا تأیید مدیر را دریافت کنید.")) return;
+    button.disabled = true;
+    setMessage(groupMemberMessage, "در حال خروج از گروه…");
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/leave",
+        { method: "POST" }
+      );
+      if (!response.ok || !result.ok) {
+        setMessage(groupMemberMessage,
+          result.error === "owner_must_transfer_first"
+            ? "مدیر اصلی ابتدا باید مدیریت را به یک معاون فعال منتقل کند."
+            : "خروج از گروه انجام نشد؛ وضعیت عضویت و اتصال سرور را بررسی کنید.");
+        return;
+      }
+      groupMemberList.replaceChildren();
+      setMessage(groupMemberMessage, "با موفقیت از گروه خارج شدید.");
+    } catch {
+      setMessage(groupMemberMessage, "ارتباط با سرور برقرار نشد.");
+    } finally {
+      button.disabled = false;
     }
   }
 
