@@ -6,6 +6,7 @@ import { runMigrations } from "./migrations-runner.js";
 import { leaveGroup, listRemovedGroupMembers, listBannedGroupMembers, MemberManagementError } from "./member-management-repository.js";
 import { listActiveGroupMembers } from "./group-members-repository.js";
 import { listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
+import { createGroupInvite, acceptGroupInvite, GroupInviteError } from "./invites-repository.js";
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -89,6 +90,100 @@ test("PostgreSQL integration: migrations and leaving a group", { skip: !enabled 
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
       [[ownerId, memberId]]
+    ).catch(() => {});
+    await pool.end();
+  }
+});
+
+
+test("PostgreSQL integration: account-bound, hashed, single-use invitations", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({
+    databaseUrl: process.env.DATABASE_URL,
+    sslMode: process.env.DATABASE_SSL || "disable"
+  });
+  assert.ok(pool, "PostgreSQL pool should be configured");
+  const groupId = randomUUID();
+  const ownerId = `it-invite-owner-${randomUUID()}`;
+  const invitedId = `it-invite-target-${randomUUID()}`;
+  const otherId = `it-invite-other-${randomUUID()}`;
+  const token = randomBytes(32).toString("base64url");
+  const expectedHash = createHash("sha256").update(token).digest("hex");
+
+  try {
+    await runMigrations(pool);
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Invite Owner'), ($2, 'Invite Target'), ($3, 'Other Account')",
+      [ownerId, invitedId, otherId]
+    );
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
+       VALUES ($1, 'Invite integration group', 'factory', 'private', $2, $2)`,
+      [groupId, ownerId]
+    );
+    await pool.query(
+      "INSERT INTO group_memberships (group_id, eitaa_user_id, role, status) VALUES ($1, $2, 'owner', 'active')",
+      [groupId, ownerId]
+    );
+
+    const invite = await createGroupInvite(pool, {
+      groupId,
+      authenticatedUser: { id: ownerId },
+      invitedEitaaUserId: invitedId
+    }, { tokenFactory: () => token });
+    assert.equal(invite.token, token);
+    assert.equal(invite.invitedEitaaUserId, invitedId);
+
+    const stored = await pool.query(
+      "SELECT token_hash, invited_eitaa_user_id, used_at FROM group_invites WHERE id = $1",
+      [invite.id]
+    );
+    assert.equal(stored.rows[0].token_hash, expectedHash);
+    assert.notEqual(stored.rows[0].token_hash, token);
+    assert.equal(stored.rows[0].invited_eitaa_user_id, invitedId);
+    assert.equal(stored.rows[0].used_at, null);
+
+    await assert.rejects(
+      acceptGroupInvite(pool, {
+        token,
+        authenticatedUser: { id: otherId }
+      }),
+      error => error instanceof GroupInviteError && error.code === "invite_wrong_account"
+    );
+
+    const accepted = await acceptGroupInvite(pool, {
+      token,
+      authenticatedUser: { id: invitedId }
+    });
+    assert.deepEqual(accepted, {
+      groupId,
+      groupName: "Invite integration group",
+      role: "member",
+      joined: true
+    });
+
+    await assert.rejects(
+      acceptGroupInvite(pool, {
+        token,
+        authenticatedUser: { id: invitedId }
+      }),
+      error => error instanceof GroupInviteError && error.code === "invite_already_used"
+    );
+
+    const membership = await pool.query(
+      "SELECT role, status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, invitedId]
+    );
+    assert.deepEqual(membership.rows[0], { role: "member", status: "active" });
+    const used = await pool.query(
+      "SELECT used_at FROM group_invites WHERE id = $1",
+      [invite.id]
+    );
+    assert.ok(used.rows[0].used_at);
+  } finally {
+    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query(
+      "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
+      [[ownerId, invitedId, otherId]]
     ).catch(() => {});
     await pool.end();
   }
