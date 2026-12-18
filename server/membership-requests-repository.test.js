@@ -115,6 +115,22 @@ test("repeated requests return the existing pending request without inserting an
   assert.equal(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_membership_requests")), false);
 });
 
+test("a removed account may request to rejoin an approval or public group", async () => {
+  const pool = makePool({ member: { status: "removed" } });
+  const result = await createMembershipRequest(pool, {
+    groupId: GROUP_ID,
+    authenticatedUser: MEMBER
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(result.alreadyPending, false);
+  assert.ok(pool.calls.some(call =>
+    call.sql.startsWith("INSERT INTO group_membership_requests")
+  ));
+  assert.ok(pool.calls.some(call =>
+    call.sql.includes("'membership_request_created'")
+  ));
+});
+
 test("banned and already-active users cannot submit a membership request", async () => {
   const banned = makePool({ member: { status: "banned" } });
   await assert.rejects(
