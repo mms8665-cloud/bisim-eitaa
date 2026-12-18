@@ -374,3 +374,49 @@ test("invitation acceptance route rejects other HTTP methods", async () => {
   assert.equal(response.status, 405);
   assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
 });
+
+
+test("membership request creation requires a bearer session", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests`, {
+    method: "POST"
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "session_required" });
+});
+
+test("membership request listing requires a bearer session", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests`);
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "session_required" });
+});
+
+test("membership request decisions require a bearer session", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests/223e4567-e89b-42d3-a456-426614174000/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ decision: "approve" })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "session_required" });
+});
+
+test("membership request endpoints stay unavailable until PostgreSQL is configured", async () => {
+  const headers = { Authorization: `Bearer ${"A".repeat(43)}` };
+  const creation = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests`, {
+    method: "POST",
+    headers
+  });
+  const listing = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests`, {
+    headers
+  });
+  const decision = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests/223e4567-e89b-42d3-a456-426614174000/decision`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ decision: "approve" })
+  });
+
+  for (const response of [creation, listing, decision]) {
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
+  }
+});
