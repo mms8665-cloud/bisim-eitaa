@@ -39,6 +39,8 @@
   const loadRequestsButton = document.getElementById("load-requests-button");
   const requestListMessage = document.getElementById("request-list-message");
   const pendingRequestList = document.getElementById("pending-request-list");
+  const unbanMemberForm = document.getElementById("unban-member-form");
+  const unbanMemberIdInput = document.getElementById("unban-member-id");
 
   const webApp = window.Eitaa && window.Eitaa.WebApp;
   const apiBase = (window.BISIM_API_BASE || "").replace(/\/$/, "");
@@ -321,14 +323,71 @@
     }
   }
 
-  function renderGroupMembers(roster) {
-    const roleLabels = {
-      owner: "مدیر اصلی",
-      deputy: "معاون",
-      member: "عضو"
+  async function performMemberAction(groupId, targetId, action, button) {
+    const labels = {
+      remove: "حذف عضو", ban: "مسدود کردن", unban: "رفع مسدودی",
+      promote_deputy: "تبدیل به معاون", demote_deputy: "تنزل از معاونت",
+      transfer_owner: "انتقال مدیریت اصلی"
     };
-    groupMemberList.replaceChildren();
+    const prompts = {
+      remove: "عضو از گروه خارج شود؟",
+      ban: "این حساب از عضویت در گروه مسدود شود؟",
+      unban: "مسدودیت این حساب برداشته شود؟",
+      promote_deputy: "این عضو به معاون گروه تبدیل شود؟",
+      demote_deputy: "سمت معاون از این حساب گرفته شود؟",
+      transfer_owner: "مدیریت اصلی گروه به این معاون منتقل شود؟ پس از انتقال، شما معاون خواهید بود."
+    };
+    if (!window.confirm(prompts[action] || "این تغییر انجام شود؟")) return;
+    if (button) button.disabled = true;
+    setMessage(groupMemberMessage, "در حال ثبت عملیات «" + labels[action] + "»…");
+    try {
+      const { response, result } = await apiRequest(
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/members/" +
+          encodeURIComponent(targetId) + "/action",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action })
+        }
+      );
+      if (!response.ok || !result.ok) {
+        const messages = {
+          member_management_permission_denied: "اجازه مدیریت اعضا را ندارید.",
+          owner_only_action: "این عملیات فقط برای مدیر اصلی مجاز است.",
+          deputy_cannot_manage_manager: "معاون فقط می‌تواند اعضای عادی را مدیریت کند.",
+          cannot_manage_group_owner: "مدیر اصلی گروه قابل حذف یا مسدودسازی نیست.",
+          deputy_limit_reached: "حداکثر چهار معاون می‌توانند در گروه فعال باشند.",
+          owner_transfer_requires_active_deputy: "انتقال مدیریت فقط به معاون فعال امکان‌پذیر است.",
+          target_not_active: "این حساب عضو فعال گروه نیست.",
+          target_not_banned: "این حساب در وضعیت مسدودشده نیست.",
+          target_not_ordinary_member: "فقط عضو عادی را می‌توان به معاون ارتقا داد.",
+          target_not_deputy: "این حساب معاون گروه نیست."
+        };
+        setMessage(groupMemberMessage, messages[result.error] || "عملیات انجام نشد؛ وضعیت عضویت و مجوزها را بررسی کنید.");
+        return;
+      }
+      setMessage(groupMemberMessage, "عملیات «" + labels[action] + "» با موفقیت ثبت شد.");
+      await loadGroupMembers();
+    } catch {
+      setMessage(groupMemberMessage, "ارتباط با سرور برقرار نشد؛ نتیجه عملیات را با تازه‌سازی فهرست بررسی کنید.");
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
 
+  function addMemberAction(actions, groupId, member, action, label, secondary = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    if (secondary) button.className = "secondary";
+    button.addEventListener("click", () =>
+      performMemberAction(groupId, member.eitaaUserId, action, button));
+    actions.append(button);
+  }
+
+  function renderGroupMembers(roster) {
+    const roleLabels = { owner: "مدیر اصلی", deputy: "معاون", member: "عضو" };
+    groupMemberList.replaceChildren();
     const heading = document.createElement("h3");
     heading.textContent = roster.groupName + " — اعضا";
     groupMemberList.append(heading);
@@ -337,10 +396,12 @@
     summary.textContent = roster.activeMembers + " عضو فعال از ظرفیت " + roster.maxMembers;
     groupMemberList.append(summary);
 
+    const currentMember = roster.members.find(member => member.eitaaUserId === currentEitaaUserId);
+    const actorRole = currentMember?.role || "member";
+
     for (const member of roster.members) {
       const item = document.createElement("article");
       item.className = "request-item";
-
       const name = document.createElement("h3");
       name.textContent = member.firstName || member.username || "کاربر ایتا";
       const identity = document.createElement("p");
@@ -348,6 +409,24 @@
       const role = document.createElement("p");
       role.textContent = "سمت: " + (roleLabels[member.role] || "عضو");
       item.append(name, identity, role);
+
+      const canManage = member.eitaaUserId !== currentEitaaUserId &&
+        (actorRole === "owner" ||
+          (actorRole === "deputy" && member.role === "member"));
+      if (canManage) {
+        const actions = document.createElement("div");
+        actions.className = "inline-actions";
+        addMemberAction(actions, roster.groupId, member, "remove", "حذف عضو", true);
+        addMemberAction(actions, roster.groupId, member, "ban", "مسدودسازی");
+        if (actorRole === "owner" && member.role === "member") {
+          addMemberAction(actions, roster.groupId, member, "promote_deputy", "ارتقا به معاون", true);
+        }
+        if (actorRole === "owner" && member.role === "deputy") {
+          addMemberAction(actions, roster.groupId, member, "demote_deputy", "تنزل معاون", true);
+          addMemberAction(actions, roster.groupId, member, "transfer_owner", "انتقال مدیریت اصلی");
+        }
+        item.append(actions);
+      }
       groupMemberList.append(item);
     }
   }
@@ -654,6 +733,14 @@
   document.getElementById("copy-invite-token").addEventListener("click", () =>
     copyText(issuedInviteToken.value, createInviteMessage));
   loadRequestsButton.addEventListener("click", loadPendingRequests);
+  unbanMemberForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const groupId = managedGroupIdInput.value.trim();
+    const targetId = unbanMemberIdInput.value.trim();
+    if (!groupId || !targetId) return;
+    await performMemberAction(groupId, targetId, "unban");
+    unbanMemberIdInput.value = "";
+  });
 
   authenticate().catch(function () {
     show("خطا در راه‌اندازی برنامک", "لطفاً برنامک را دوباره از داخل ایتا باز کنید.");
