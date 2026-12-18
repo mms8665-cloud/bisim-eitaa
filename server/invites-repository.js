@@ -259,6 +259,14 @@ export async function acceptGroupInvite(pool, input, options = {}) {
       "UPDATE group_invites SET used_at = NOW() WHERE id = $1 AND used_at IS NULL",
       [invite.id]
     );
+    // If the user had also requested to join, the successful invite supersedes
+    // that pending request so it cannot remain in the manager's review queue.
+    await client.query(
+      `UPDATE group_membership_requests
+       SET status = 'approved', decided_by = $3, decided_at = NOW()
+       WHERE group_id = $1 AND eitaa_user_id = $2 AND status = 'pending'`,
+      [groupId, user.id, user.id]
+    );
     await client.query(
       `INSERT INTO group_audit_log (group_id, actor_eitaa_user_id, event_type, details)
        VALUES ($1, $2, 'invite_accepted', $3::jsonb)`,
