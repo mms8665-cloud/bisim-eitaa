@@ -80,7 +80,7 @@ const server = http.createServer(async (request, response) => {
       ok: true,
       service: "bisim-eitaa",
       apiVersion: 1,
-      stage: "authentication-foundation",
+      stage: "group-membership-foundation",
       authentication: EITAA_APP_TOKEN ? "configured" : "not_configured",
       database: databasePool ? "configured" : "not_configured",
       sessions: databasePool ? "available" : "waiting_for_database",
