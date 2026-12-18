@@ -101,7 +101,7 @@ test("GET /api/v1/status reports unfinished capabilities honestly", async () => 
     ok: true,
     service: "bisim-eitaa",
     apiVersion: 1,
-    stage: "authentication-foundation",
+    stage: "group-membership-foundation",
     authentication: "configured",
     database: "not_configured",
     sessions: "waiting_for_database",
