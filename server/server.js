@@ -6,6 +6,7 @@ import { createGroupInDatabase, findGroupCreatedByUser, GroupPersistenceError } 
 import { acceptGroupInvite, createGroupInvite, GroupInviteError } from "./invites-repository.js";
 import { createMembershipRequest, decideMembershipRequest, listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 import { GroupMembersError, listActiveGroupMembers } from "./group-members-repository.js";
+import { MemberManagementError, manageGroupMember } from "./member-management-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -81,7 +82,7 @@ const server = http.createServer(async (request, response) => {
       ok: true,
       service: "bisim-eitaa",
       apiVersion: 1,
-      stage: "group-membership-foundation",
+      stage: "group-member-management",
       authentication: EITAA_APP_TOKEN ? "configured" : "not_configured",
       database: databasePool ? "configured" : "not_configured",
       sessions: databasePool ? "available" : "waiting_for_database",
@@ -344,6 +345,67 @@ const server = http.createServer(async (request, response) => {
         return sendJson(response, status, { ok: false, error: code });
       }
       return sendJson(response, 503, { ok: false, error: "membership_request_failed" });
+    }
+  }
+
+  const memberActionMatch = /^\/api\/v1\/groups\/([^/]+)\/members\/([^/]+)\/action$/.exec(requestPath);
+  if (memberActionMatch) {
+    if (request.method !== "POST") {
+      return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+    let user;
+    try { user = await findSessionUser(databasePool, token); }
+    catch { return sendJson(response, 503, { ok: false, error: "session_lookup_failed" }); }
+    if (!user) return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+
+    let body;
+    try { body = await readJson(request); }
+    catch (error) {
+      const tooLarge = error.message === "body_too_large";
+      return sendJson(response, tooLarge ? 413 : 400, {
+        ok: false, error: tooLarge ? "body_too_large" : "invalid_json"
+      });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).length !== 1 || !Object.hasOwn(body, "action")) {
+      return sendJson(response, 400, { ok: false, error: "invalid_member_action" });
+    }
+    let targetEitaaUserId;
+    try { targetEitaaUserId = decodeURIComponent(memberActionMatch[2]); }
+    catch { return sendJson(response, 400, { ok: false, error: "invalid_target_user_id" }); }
+
+    try {
+      const result = await manageGroupMember(databasePool, {
+        groupId: memberActionMatch[1], targetEitaaUserId,
+        action: body.action, authenticatedUser: user
+      });
+      return sendJson(response, 200, { ok: true, result });
+    } catch (error) {
+      if (error instanceof MemberManagementError) {
+        const code = error.code;
+        const status = [
+          "invalid_group_id", "invalid_target_user_id", "invalid_member_action",
+          "cannot_manage_self"
+        ].includes(code) ? 400 :
+          [
+            "member_management_permission_denied", "actor_not_active_member",
+            "owner_only_action", "deputy_cannot_manage_manager",
+            "cannot_manage_group_owner"
+          ].includes(code) ? 403 :
+          ["group_not_found", "target_not_found"].includes(code) ? 404 :
+          [
+            "group_not_active", "target_not_active", "target_not_banned",
+            "target_not_ordinary_member", "target_not_deputy",
+            "owner_transfer_requires_active_deputy", "deputy_limit_reached"
+          ].includes(code) ? 409 : 503;
+        return sendJson(response, status, { ok: false, error: code });
+      }
+      return sendJson(response, 503, { ok: false, error: "member_management_failed" });
     }
   }
 
