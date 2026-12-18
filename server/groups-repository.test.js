@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGroupInDatabase, GroupPersistenceError } from "./groups-repository.js";
+import { createGroupInDatabase, findGroupCreatedByUser, GroupPersistenceError } from "./groups-repository.js";
 
 function makePool({ failAt } = {}) {
   const calls = [];
@@ -86,4 +86,77 @@ test("database one-group constraint is translated to a stable domain error and r
   );
   assert.ok(pool.calls.some((call) => call.sql === "ROLLBACK"));
   assert.equal(pool.calls.at(-1).sql, "RELEASE");
+});
+
+
+test("group lookup uses the verified account ID and maps the database row", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, values) {
+      calls.push({ sql: sql.replace(/\\s+/g, " ").trim(), values });
+      return { rows: [{
+        id: "group-1",
+        name: "گروه آزمایشی",
+        category: "factory",
+        visibility: "private",
+        created_by: "eitaa-123",
+        owner_id: "eitaa-123",
+        max_members: 20,
+        status: "active",
+        created_at: "2026-12-18T00:00:00.000Z"
+      }] };
+    }
+  };
+
+  const group = await findGroupCreatedByUser(pool, {
+    id: " eitaa-123 ",
+    firstName: "Test"
+  });
+
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /WHERE created_by = \\$1/);
+  assert.deepEqual(calls[0].values, ["eitaa-123"]);
+  assert.deepEqual(group, {
+    id: "group-1",
+    name: "گروه آزمایشی",
+    category: "factory",
+    visibility: "private",
+    createdBy: "eitaa-123",
+    ownerId: "eitaa-123",
+    maxMembers: 20,
+    status: "active",
+    createdAt: "2026-12-18T00:00:00.000Z"
+  });
+});
+
+test("group lookup returns null when the authenticated account has not created a group", async () => {
+  const pool = { query: async () => ({ rows: [] }) };
+  assert.equal(
+    await findGroupCreatedByUser(pool, { id: "eitaa-new-user" }),
+    null
+  );
+});
+
+test("group lookup rejects an unverified or malformed account identity", async () => {
+  let queried = false;
+  const pool = {
+    query: async () => {
+      queried = true;
+      return { rows: [] };
+    }
+  };
+  await assert.rejects(
+    findGroupCreatedByUser(pool, null),
+    (error) => error instanceof GroupPersistenceError &&
+      error.code === "invalid_authenticated_user"
+  );
+  assert.equal(queried, false);
+});
+
+test("group lookup reports a missing database configuration", async () => {
+  await assert.rejects(
+    findGroupCreatedByUser(null, { id: "eitaa-123" }),
+    (error) => error instanceof GroupPersistenceError &&
+      error.code === "database_not_configured"
+  );
 });
