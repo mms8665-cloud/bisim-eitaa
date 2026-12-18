@@ -443,3 +443,26 @@ test("group member roster endpoint rejects write methods", async () => {
   assert.equal(response.status, 405);
   assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
 });
+
+
+test("group member roster requires a bearer session", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/members`);
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "session_required" });
+});
+
+test("group member roster stays unavailable until PostgreSQL is configured", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/members`, {
+    headers: { Authorization: `Bearer ${"A".repeat(43)}` }
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
+});
+
+test("group member roster endpoint rejects write methods", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/members`, {
+    method: "POST"
+  });
+  assert.equal(response.status, 405);
+  assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
+});
