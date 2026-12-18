@@ -156,6 +156,12 @@
         <button id="copy-invite-token" type="button">کپی کد دعوت</button>
       </div>
 
+      <form id="unban-member-form">
+        <label for="unban-member-id">شناسه حساب برای رفع مسدودی (فقط مدیر اصلی)</label>
+        <input id="unban-member-id" type="text" maxlength="128" autocomplete="off" placeholder="شناسه ایتای حساب مسدودشده" required>
+        <button type="submit" class="secondary">رفع مسدودی حساب</button>
+      </form>
+
       <div>
         <button id="load-requests-button" class="secondary" type="button">نمایش درخواست‌های عضویت</button>
         <p id="request-list-message" class="message" aria-live="polite"></p>
