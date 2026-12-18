@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { manageGroupMember, listBannedGroupMembers, listRemovedGroupMembers, MemberManagementError } from "./member-management-repository.js";
+import { manageGroupMember, leaveGroup, listBannedGroupMembers, listRemovedGroupMembers, MemberManagementError } from "./member-management-repository.js";
 
 const GROUP_ID = "123e4567-e89b-42d3-a456-426614174000";
 
@@ -33,6 +33,33 @@ async function rejectsCode(promise, code) {
   await assert.rejects(promise, error =>
     error instanceof MemberManagementError && error.code === code);
 }
+
+test("ordinary member can leave transactionally and access is revoked", async () => {
+  const pool = makePool({ ownerId: "owner", actorId: "member", actorRole: "member" });
+  const result = await leaveGroup(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "member" }
+  });
+  assert.deepEqual(result, { groupId: GROUP_ID, eitaaUserId: "member", left: true });
+  assert.ok(pool.calls.some(x => x.sql.includes("SET status = 'left', role = 'member'")));
+  assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_invites")));
+  assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_membership_requests")));
+  assert.ok(pool.calls.some(x => x.sql.includes("'member_left'")));
+  assert.equal(pool.calls.at(-2).sql, "COMMIT");
+});
+
+test("deputy may leave but owner must transfer ownership before leaving", async () => {
+  const deputy = makePool({ ownerId: "owner", actorId: "deputy", actorRole: "deputy" });
+  assert.equal((await leaveGroup(deputy, {
+    groupId: GROUP_ID, authenticatedUser: { id: "deputy" }
+  })).left, true);
+
+  const owner = makePool({ ownerId: "owner", actorId: "owner", actorRole: "owner" });
+  await rejectsCode(leaveGroup(owner, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" }
+  }), "owner_must_transfer_first");
+  assert.ok(owner.calls.some(x => x.sql === "ROLLBACK"));
+  assert.ok(!owner.calls.some(x => x.sql === "COMMIT"));
+});
 
 test("owner can remove an ordinary active member transactionally and revoke their pending access", async () => {
   const pool = makePool();
