@@ -140,7 +140,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     });
     assert.deepEqual(removedOwner.members.map(member => member.eitaaUserId), [removedId]);
     const removedDeputy = await listRemovedGroupMembers(pool, {
-      groupId, authenticatedUser: { id: deputyId }
+      groupId, authenticatedUser: { id: secondDeputyId }
     });
     assert.deepEqual(removedDeputy.members.map(member => member.eitaaUserId), [removedId]);
     await assert.rejects(
@@ -149,7 +149,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
         error.code === "removed_members_permission_denied"
     );
     await assert.rejects(
-      listBannedGroupMembers(pool, { groupId, authenticatedUser: { id: deputyId } }),
+      listBannedGroupMembers(pool, { groupId, authenticatedUser: { id: secondDeputyId } }),
       error => error instanceof MemberManagementError &&
         error.code === "banned_members_permission_denied"
     );
