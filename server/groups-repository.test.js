@@ -166,7 +166,7 @@ test("public group discovery queries active public groups and exposes no member 
   const calls = [];
   const pool = {
     async query(sql, values) {
-      calls.push({ sql: sql.replace(/\\s+/g, " ").trim(), values });
+      calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values });
       return { rows: [{
         id: "public-group",
         name: "گروه عمومی",
@@ -179,8 +179,8 @@ test("public group discovery queries active public groups and exposes no member 
   };
 
   const groups = await listDiscoverableGroups(pool, { query: "عمومی", limit: 10 });
-  assert.match(calls[0].sql, /g\\.visibility = 'public'/);
-  assert.match(calls[0].sql, /g\\.status = 'active'/);
+  assert.match(calls[0].sql, /g\.visibility = 'public'/);
+  assert.match(calls[0].sql, /g\.status = 'active'/);
   assert.deepEqual(calls[0].values, ["عمومی", "%عمومی%", 10]);
   assert.deepEqual(groups, [{
     id: "public-group",
