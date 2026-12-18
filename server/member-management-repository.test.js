@@ -249,7 +249,7 @@ test("removed roster rejects ordinary members and returns an empty list for auth
 
 test("banned roster rejects malformed group identifiers before querying", async () => {
   let queried = false;
-  const pool = { query: async () => { queried = true; return { rows: []; } } };
+  const pool = { query: async () => { queried = true; return { rows: [] }; } };
   await rejectsCode(listBannedGroupMembers(pool, {
     groupId: "not-a-uuid", authenticatedUser: { id: "owner" }
   }), "invalid_group_id");
