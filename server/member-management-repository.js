@@ -1,0 +1,173 @@
+import crypto from "node:crypto";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export class MemberManagementError extends Error {
+  constructor(code) {
+    super(code);
+    this.name = "MemberManagementError";
+    this.code = code;
+  }
+}
+
+function normalizeUser(user) {
+  if (!user || typeof user.id !== "string" || !user.id.trim() || user.id.trim().length > 128) {
+    throw new MemberManagementError("invalid_authenticated_user");
+  }
+  return user.id.trim();
+}
+
+function normalizeUuid(value, code) {
+  if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
+    throw new MemberManagementError(code);
+  }
+  return value;
+}
+
+async function rollbackQuietly(client) {
+  try { await client.query("ROLLBACK"); } catch {}
+}
+
+/**
+ * Performs a role-aware membership action under a group row lock.
+ * All membership-changing paths lock the group first, serializing capacity
+ * and deputy-limit decisions and preventing privilege races.
+ */
+export async function manageGroupMember(pool, input) {
+  if (!pool || typeof pool.connect !== "function") {
+    throw new MemberManagementError("database_not_configured");
+  }
+  const actorId = normalizeUser(input?.authenticatedUser);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const targetId = typeof input?.targetEitaaUserId === "string"
+    ? input.targetEitaaUserId.trim() : "";
+  if (!targetId || targetId.length > 128) {
+    throw new MemberManagementError("invalid_target_user_id");
+  }
+  if (targetId === actorId) throw new MemberManagementError("cannot_manage_self");
+
+  const action = input?.action;
+  const actions = ["remove", "ban", "unban", "promote_deputy", "demote_deputy", "transfer_owner"];
+  if (!actions.includes(action)) throw new MemberManagementError("invalid_member_action");
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const groupResult = await client.query(
+      "SELECT id, owner_id, status FROM groups WHERE id = $1 FOR UPDATE",
+      [groupId]
+    );
+    const group = groupResult.rows[0];
+    if (!group) throw new MemberManagementError("group_not_found");
+    if (group.status !== "active") throw new MemberManagementError("group_not_active");
+
+    const actorResult = await client.query(
+      `SELECT role, status FROM group_memberships
+       WHERE group_id = $1 AND eitaa_user_id = $2 FOR UPDATE`,
+      [groupId, actorId]
+    );
+    const actor = actorResult.rows[0];
+    if (!actor || actor.status !== "active") throw new MemberManagementError("actor_not_active_member");
+    const isOwner = group.owner_id === actorId && actor.role === "owner";
+    const isDeputy = actor.role === "deputy";
+    if (!isOwner && !isDeputy) throw new MemberManagementError("member_management_permission_denied");
+
+    const targetResult = await client.query(
+      `SELECT role, status FROM group_memberships
+       WHERE group_id = $1 AND eitaa_user_id = $2 FOR UPDATE`,
+      [groupId, targetId]
+    );
+    const target = targetResult.rows[0];
+    if (!target) throw new MemberManagementError("target_not_found");
+
+    if (action === "transfer_owner") {
+      if (!isOwner) throw new MemberManagementError("owner_only_action");
+      if (target.status !== "active" || target.role !== "deputy") {
+        throw new MemberManagementError("owner_transfer_requires_active_deputy");
+      }
+      await client.query(
+        `UPDATE group_memberships SET role = 'deputy', updated_at = NOW()
+         WHERE group_id = $1 AND eitaa_user_id = $2`,
+        [groupId, actorId]
+      );
+      await client.query(
+        `UPDATE group_memberships SET role = 'owner', updated_at = NOW()
+         WHERE group_id = $1 AND eitaa_user_id = $2`,
+        [groupId, targetId]
+      );
+      await client.query(
+        "UPDATE groups SET owner_id = $2, updated_at = NOW() WHERE id = $1",
+        [groupId, targetId]
+      );
+    } else if (action === "promote_deputy" || action === "demote_deputy") {
+      if (!isOwner) throw new MemberManagementError("owner_only_action");
+      if (target.status !== "active") throw new MemberManagementError("target_not_active");
+      if (action === "promote_deputy") {
+        if (target.role !== "member") throw new MemberManagementError("target_not_ordinary_member");
+        const count = await client.query(
+          `SELECT COUNT(*)::int AS deputy_count FROM group_memberships
+           WHERE group_id = $1 AND status = 'active' AND role = 'deputy'`,
+          [groupId]
+        );
+        if (count.rows[0].deputy_count >= 4) throw new MemberManagementError("deputy_limit_reached");
+        await client.query(
+          `UPDATE group_memberships SET role = 'deputy', updated_at = NOW()
+           WHERE group_id = $1 AND eitaa_user_id = $2`,
+          [groupId, targetId]
+        );
+      } else {
+        if (target.role !== "deputy") throw new MemberManagementError("target_not_deputy");
+        await client.query(
+          `UPDATE group_memberships SET role = 'member', updated_at = NOW()
+           WHERE group_id = $1 AND eitaa_user_id = $2`,
+          [groupId, targetId]
+        );
+      }
+    } else if (action === "unban") {
+      if (!isOwner) throw new MemberManagementError("owner_only_action");
+      if (target.status !== "banned") throw new MemberManagementError("target_not_banned");
+      await client.query(
+        `UPDATE group_memberships SET status = 'removed', role = 'member', updated_at = NOW()
+         WHERE group_id = $1 AND eitaa_user_id = $2`,
+        [groupId, targetId]
+      );
+    } else {
+      if (target.role === "owner" || group.owner_id === targetId) {
+        throw new MemberManagementError("cannot_manage_group_owner");
+      }
+      if (isDeputy && target.role !== "member") {
+        throw new MemberManagementError("deputy_cannot_manage_manager");
+      }
+      if (target.status !== "active") throw new MemberManagementError("target_not_active");
+      await client.query(
+        `UPDATE group_memberships SET status = $3, role = 'member', updated_at = NOW()
+         WHERE group_id = $1 AND eitaa_user_id = $2`,
+        [groupId, targetId, action === "ban" ? "banned" : "removed"]
+      );
+      await client.query(
+        `UPDATE group_invites SET used_at = NOW()
+         WHERE group_id = $1 AND invited_eitaa_user_id = $2 AND used_at IS NULL`,
+        [groupId, targetId]
+      );
+      await client.query(
+        `UPDATE group_membership_requests
+         SET status = 'rejected', decided_by = $3, decided_at = NOW()
+         WHERE group_id = $1 AND eitaa_user_id = $2 AND status = 'pending'`,
+        [groupId, targetId, actorId]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO group_audit_log (group_id, actor_eitaa_user_id, event_type, details)
+       VALUES ($1, $2, $3, $4::jsonb)`,
+      [groupId, actorId, "member_" + action, JSON.stringify({ targetEitaaUserId: targetId })]
+    );
+    await client.query("COMMIT");
+    return { groupId, targetEitaaUserId: targetId, action, completed: true };
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
