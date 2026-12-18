@@ -24,6 +24,7 @@ Run `npm run migrate` only after setting a valid private `DATABASE_URL`. Migrati
 - `POST /api/v1/auth/eitaa`: verifies signed Eitaa `initData`; when PostgreSQL is available, creates a seven-day session and returns its bearer token once.
 - `GET /api/v1/me`: returns the identity associated with a valid, unexpired session.
 - `POST /api/v1/auth/logout`: revokes the presented session.
+- `GET /api/v1/groups/mine`: returns the single group originally created by the authenticated Eitaa account, or `null` when the account has not created one.
 - `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Requires a valid bearer session; accepts only `name`, `category`, and `visibility`. Returns 409 when that account has already created a group. The owner membership and group row are committed in one database transaction.
 
 For authenticated endpoints, send `Authorization: Bearer <session-token>`. The browser must treat the token as sensitive and must never log it or place it in a URL.
