@@ -40,10 +40,13 @@ async function getFreePort() {
 before(async () => {
   const port = await getFreePort();
   baseUrl = `http://127.0.0.1:${port}`;
+  const serverEnv = { ...process.env };
+  delete serverEnv.DATABASE_URL;
+  delete serverEnv.DATABASE_SSL;
   child = spawn(process.execPath, ["server.js"], {
     cwd: serverDirectory,
     env: {
-      ...process.env,
+      ...serverEnv,
       PORT: String(port),
       EITAA_APP_TOKEN: appToken,
       ALLOWED_ORIGINS: "https://mms8665-cloud.github.io"
