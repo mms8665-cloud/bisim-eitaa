@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGroupInDatabase, findGroupCreatedByUser, GroupPersistenceError } from "./groups-repository.js";
+import { createGroupInDatabase, findGroupCreatedByUser, listDiscoverableGroups, GroupPersistenceError } from "./groups-repository.js";
 
 function makePool({ failAt } = {}) {
   const calls = [];
@@ -159,4 +159,50 @@ test("group lookup reports a missing database configuration", async () => {
     (error) => error instanceof GroupPersistenceError &&
       error.code === "database_not_configured"
   );
+});
+
+
+test("public group discovery queries active public groups and exposes no member identities", async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, values) {
+      calls.push({ sql: sql.replace(/\\s+/g, " ").trim(), values });
+      return { rows: [{
+        id: "public-group",
+        name: "گروه عمومی",
+        category: "factory",
+        active_members: 3,
+        max_members: 20,
+        created_at: "2026-12-18T00:00:00.000Z"
+      }] };
+    }
+  };
+
+  const groups = await listDiscoverableGroups(pool, { query: "عمومی", limit: 10 });
+  assert.match(calls[0].sql, /g\\.visibility = 'public'/);
+  assert.match(calls[0].sql, /g\\.status = 'active'/);
+  assert.deepEqual(calls[0].values, ["عمومی", "%عمومی%", 10]);
+  assert.deepEqual(groups, [{
+    id: "public-group",
+    name: "گروه عمومی",
+    category: "factory",
+    activeMembers: 3,
+    maxMembers: 20,
+    createdAt: "2026-12-18T00:00:00.000Z"
+  }]);
+  assert.equal(Object.hasOwn(groups[0], "eitaaUserId"), false);
+});
+
+test("public group discovery rejects invalid search options before querying", async () => {
+  let queried = false;
+  const pool = { query: async () => { queried = true; return { rows: [] }; } };
+  await assert.rejects(
+    listDiscoverableGroups(pool, { query: "x".repeat(61) }),
+    error => error instanceof GroupPersistenceError && error.code === "invalid_group_search"
+  );
+  await assert.rejects(
+    listDiscoverableGroups(pool, { limit: 21 }),
+    error => error instanceof GroupPersistenceError && error.code === "invalid_group_search"
+  );
+  assert.equal(queried, false);
 });
