@@ -91,3 +91,106 @@ test("PostgreSQL integration: migrations and leaving a group", { skip: !enabled 
     await pool.end();
   }
 });
+
+
+test("PostgreSQL integration: owner/deputy permissions, bans, and ownership transfer", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({
+    databaseUrl: process.env.DATABASE_URL,
+    sslMode: process.env.DATABASE_SSL || "disable"
+  });
+  assert.ok(pool, "PostgreSQL pool should be configured");
+  const groupId = randomUUID();
+  const ownerId = `it-owner-${randomUUID()}`;
+  const deputyId = `it-deputy-${randomUUID()}`;
+  const secondDeputyId = `it-deputy2-${randomUUID()}`;
+  const ordinaryId = `it-ordinary-${randomUUID()}`;
+
+  try {
+    await runMigrations(pool);
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Integration Owner'), ($2, 'Integration Deputy'), ($3, 'Integration Deputy Two'), ($4, 'Integration Ordinary')",
+      [ownerId, deputyId, secondDeputyId, ordinaryId]
+    );
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
+       VALUES ($1, 'Role integration group', 'factory', 'private', $2, $2)`,
+      [groupId, ownerId]
+    );
+    await pool.query(
+      `INSERT INTO group_memberships (group_id, eitaa_user_id, role, status)
+       VALUES ($1, $2, 'owner', 'active'),
+              ($1, $3, 'member', 'active'),
+              ($1, $4, 'deputy', 'active'),
+              ($1, $5, 'member', 'active')`,
+      [groupId, ownerId, deputyId, secondDeputyId, ordinaryId]
+    );
+
+    const { manageGroupMember, MemberManagementError } =
+      await import("./member-management-repository.js");
+
+    const promoted = await manageGroupMember(pool, {
+      groupId, authenticatedUser: { id: ownerId },
+      targetEitaaUserId: deputyId, action: "promote_deputy"
+    });
+    assert.equal(promoted.completed, true);
+
+    await assert.rejects(
+      manageGroupMember(pool, {
+        groupId, authenticatedUser: { id: deputyId },
+        targetEitaaUserId: secondDeputyId, action: "ban"
+      }),
+      error => error instanceof MemberManagementError &&
+        error.code === "deputy_cannot_manage_manager"
+    );
+
+    const banned = await manageGroupMember(pool, {
+      groupId, authenticatedUser: { id: deputyId },
+      targetEitaaUserId: ordinaryId, action: "ban"
+    });
+    assert.equal(banned.completed, true);
+
+    const ordinary = await pool.query(
+      "SELECT role, status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, ordinaryId]
+    );
+    assert.deepEqual(ordinary.rows[0], { role: "member", status: "banned" });
+
+    const transfer = await manageGroupMember(pool, {
+      groupId, authenticatedUser: { id: ownerId },
+      targetEitaaUserId: deputyId, action: "transfer_owner"
+    });
+    assert.equal(transfer.completed, true);
+
+    const ownership = await pool.query(
+      `SELECT g.owner_id, old_owner.role AS old_owner_role,
+              new_owner.role AS new_owner_role
+       FROM groups g
+       JOIN group_memberships old_owner
+         ON old_owner.group_id = g.id AND old_owner.eitaa_user_id = $2
+       JOIN group_memberships new_owner
+         ON new_owner.group_id = g.id AND new_owner.eitaa_user_id = $3
+       WHERE g.id = $1`,
+      [groupId, ownerId, deputyId]
+    );
+    assert.deepEqual(ownership.rows[0], {
+      owner_id: deputyId,
+      old_owner_role: "deputy",
+      new_owner_role: "owner"
+    });
+
+    const events = await pool.query(
+      "SELECT event_type FROM group_audit_log WHERE group_id = $1 ORDER BY id",
+      [groupId]
+    );
+    assert.deepEqual(events.rows.map(row => row.event_type), [
+      "member_promote_deputy", "member_ban", "member_transfer_owner"
+    ]);
+  } finally {
+    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query(
+      "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
+      [[ownerId, deputyId, secondDeputyId, ordinaryId]]
+    ).catch(() => {});
+    await pool.end();
+  }
+});
