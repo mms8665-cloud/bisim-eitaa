@@ -315,3 +315,62 @@ test("POST /api/v1/groups/mine is rejected because the lookup endpoint is read-o
   assert.equal(response.status, 405);
   assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
 });
+
+
+test("group invitation creation requires a bearer session", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/invites`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ invitedEitaaUserId: "target-user" })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "session_required" });
+});
+
+test("group invitation creation stays unavailable until PostgreSQL is configured", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/invites`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${"A".repeat(43)}`
+    },
+    body: JSON.stringify({ invitedEitaaUserId: "target-user" })
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
+});
+
+test("group invitation creation route rejects other HTTP methods", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/invites`);
+  assert.equal(response.status, 405);
+  assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
+});
+
+test("invitation acceptance requires a bearer session", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/invites/accept`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: "A".repeat(43) })
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { ok: false, error: "session_required" });
+});
+
+test("invitation acceptance stays unavailable until PostgreSQL is configured", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/invites/accept`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${"A".repeat(43)}`
+    },
+    body: JSON.stringify({ token: "A".repeat(43) })
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
+});
+
+test("invitation acceptance route rejects other HTTP methods", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/invites/accept`);
+  assert.equal(response.status, 405);
+  assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
+});
