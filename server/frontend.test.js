@@ -47,3 +47,21 @@ test("page loads the local configuration and application scripts", () => {
   assert.ok(html.includes('src="./config.js"'));
   assert.ok(html.includes('src="./app.js"'));
 });
+
+
+test("public group discovery UI exposes search and membership handoff controls", () => {
+  const html = read("index.html");
+  const app = read("app.js");
+  for (const id of [
+    "public-group-discovery", "public-group-search-form", "public-group-search",
+    "public-group-search-button", "public-group-search-message", "public-group-results"
+  ]) {
+    assert.ok(html.includes('id="' + id + '"'), "missing discovery UI element: " + id);
+  }
+  assert.ok(app.includes('"/api/v1/groups/discover?q="'));
+  assert.ok(app.includes('requestGroupIdInput.value = group.id'));
+  assert.ok(app.includes('document.createElement("article")'));
+  assert.ok(app.includes("title.textContent = group.name"));
+  assert.equal(app.includes("insertAdjacentHTML"), false);
+  assert.equal(app.includes("innerHTML"), false);
+});
