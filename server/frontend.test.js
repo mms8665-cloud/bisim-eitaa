@@ -50,8 +50,6 @@ test("page loads the local configuration and application scripts", () => {
 
 
 test("public group discovery UI exposes search and membership handoff controls", () => {
-  const html = read("index.html");
-  const app = read("app.js");
   for (const id of [
     "public-group-discovery", "public-group-search-form", "public-group-search",
     "public-group-search-button", "public-group-search-message", "public-group-results"
