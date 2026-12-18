@@ -825,6 +825,33 @@
     }
   }
 
+  async function logout() {
+    if (!sessionToken) return;
+    const button = document.getElementById("logout-button");
+    const message = document.getElementById("logout-message");
+    button.disabled = true;
+    setMessage(message, "");
+    try {
+      const { response, result } = await apiRequest("/api/v1/auth/logout", { method: "POST" });
+      if (!response.ok || !result.loggedOut) {
+        setMessage(message, "خروج از حساب انجام نشد؛ اتصال سرور را بررسی کنید.");
+        return;
+      }
+      sessionToken = "";
+      currentEitaaUserId = "";
+      currentAccountId.textContent = "";
+      currentGroup = null;
+      groupCreated = false;
+      setAuthenticatedToolsVisible(false);
+      enableGroupForm(false);
+      show("از حساب خارج شدید", "برای ورود دوباره، برنامک را از داخل ایتا باز کنید.");
+    } catch {
+      setMessage(message, "ارتباط با سرور برقرار نشد؛ نشست شما همچنان فعال است.");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function authenticate() {
     enableGroupForm(false);
     setAuthenticatedToolsVisible(false);
@@ -884,6 +911,7 @@
     }
   }
 
+  document.getElementById("logout-button").addEventListener("click", logout);
   form.addEventListener("submit", createGroup);
   inviteAcceptForm.addEventListener("submit", acceptInvite);
   membershipRequestForm.addEventListener("submit", sendMembershipRequest);
