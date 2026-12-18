@@ -10,28 +10,75 @@
   <style>
     :root { color-scheme: light dark; font-family: Tahoma, Arial, sans-serif; }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f1f5f9; color: #0f172a; }
-    main { width: min(100%, 520px); padding: 28px; border-radius: 22px; background: #fff; box-shadow: 0 12px 36px #0f172a18; text-align: center; }
-    .mark { width: 76px; height: 76px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 24px; background: #1d4ed8; color: white; font-size: 36px; }
-    h1 { margin: 0 0 12px; font-size: 26px; }
-    p { line-height: 2; color: #475569; margin: 8px 0; }
-    .status { display: inline-block; margin-top: 18px; padding: 8px 14px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 14px; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #f1f5f9; color: #0f172a; }
+    main { width: min(100%, 560px); padding: 26px; border-radius: 22px; background: #fff; box-shadow: 0 12px 36px #0f172a18; }
+    header { text-align: center; }
+    .mark { width: 70px; height: 70px; margin: 0 auto 16px; display: grid; place-items: center; border-radius: 22px; background: #1d4ed8; color: white; font-size: 34px; }
+    h1 { margin: 0 0 8px; font-size: 25px; }
+    h2 { margin: 0 0 14px; font-size: 19px; }
+    p { line-height: 1.9; color: #475569; margin: 8px 0; }
+    .status { display: inline-block; margin-top: 14px; padding: 8px 14px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 13px; }
+    .panel { margin-top: 22px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 16px; text-align: right; }
+    .hint { margin: 0 0 16px; font-size: 13px; }
+    label { display: block; margin: 14px 0 7px; font-size: 14px; font-weight: 700; }
+    input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #0f172a; font: inherit; }
+    input:focus, select:focus, button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+    fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+    fieldset:disabled { opacity: .58; }
+    button { width: 100%; min-height: 48px; margin-top: 20px; border: 0; border-radius: 11px; background: #1d4ed8; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    button:disabled { cursor: not-allowed; background: #64748b; }
+    #form-message { min-height: 24px; margin-top: 12px; font-size: 13px; }
+    .footnote { margin-top: 18px; font-size: 12px; text-align: center; }
     @media (prefers-color-scheme: dark) {
       body { background: #0f172a; color: #f8fafc; }
       main { background: #1e293b; }
       p { color: #cbd5e1; }
       .status { background: #1e3a8a; color: #dbeafe; }
+      .panel { border-color: #475569; }
+      input, select { background: #0f172a; color: #f8fafc; border-color: #64748b; }
     }
   </style>
 </head>
 <body>
   <main>
-    <div class="mark" aria-hidden="true">📻</div>
-    <h1>بیسیم ایتا</h1>
-    <p>نمونه اولیه برنامک ارتباط صوتی گروهی</p>
-    <p>ورود ایتا در حال آماده‌سازی است. پس از اتصال سرور، اعتبارسنجی ورود فعال می‌شود؛ گروه‌ها و مکالمه زنده هنوز در دست ساخت هستند.</p>
-    <span class="status" id="sdk-status">در حال بررسی محیط اجرا…</span>
-    <p id="sdk-details" aria-live="polite">اتصال به کیت توسعه ایتا بررسی می‌شود.</p>
+    <header>
+      <div class="mark" aria-hidden="true">📻</div>
+      <h1>بیسیم ایتا</h1>
+      <p>ارتباط صوتی گروهی برای محل کار و تیم‌ها</p>
+      <span class="status" id="sdk-status">در حال بررسی محیط اجرا…</span>
+      <p id="sdk-details" aria-live="polite">اتصال به کیت توسعه ایتا بررسی می‌شود.</p>
+    </header>
+
+    <section class="panel" aria-labelledby="create-group-title">
+      <h2 id="create-group-title">ایجاد گروه جدید</h2>
+      <p class="hint">در نسخه فعلی، هر حساب ایتا فقط می‌تواند یک گروه ایجاد کند. ظرفیت گروه حداکثر ۲۰ عضو است.</p>
+      <form id="group-form">
+        <fieldset id="group-fields" disabled>
+          <label for="group-name">نام گروه</label>
+          <input id="group-name" name="name" type="text" maxlength="60" autocomplete="off" placeholder="مثلاً واحد نگهداری و تعمیرات" required>
+
+          <label for="group-category">دسته‌بندی گروه</label>
+          <select id="group-category" name="category" required>
+            <option value="factory">کارخانه و تولید</option>
+            <option value="workshop">کارگاه و پروژه ساختمانی</option>
+            <option value="warehouse">انبار و لجستیک</option>
+            <option value="security">حراست و نگهبانی</option>
+            <option value="services">خدمات و پشتیبانی</option>
+            <option value="other">سایر</option>
+          </select>
+
+          <label for="group-visibility">نحوه عضویت</label>
+          <select id="group-visibility" name="visibility" required>
+            <option value="private">خصوصی؛ فقط با دعوت</option>
+            <option value="approval">عضویت با درخواست و تأیید</option>
+            <option value="public">عمومی؛ قابل جست‌وجو با تأیید مدیر</option>
+          </select>
+          <button id="create-group-button" type="submit">ایجاد گروه</button>
+        </fieldset>
+        <p id="form-message" aria-live="polite">برای فعال شدن فرم، ورود ایتا و اتصال سرور لازم است.</p>
+      </form>
+    </section>
+    <p class="footnote">اطلاعات ورود و توکن نشست فقط برای ارتباط امن با سرور استفاده می‌شوند.</p>
   </main>
   <script src="./app.js" defer></script>
 </body>
