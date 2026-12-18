@@ -55,6 +55,43 @@ export async function findGroupCreatedByUser(pool, authenticatedUser) {
   };
 }
 
+/**
+ * Lists only active public groups. Private and approval-only groups are never
+ * discoverable through this endpoint. Member identities are deliberately omitted.
+ */
+export async function listDiscoverableGroups(pool, { query = "", limit = 20 } = {}) {
+  if (!pool || typeof pool.query !== "function") {
+    throw new GroupPersistenceError("database_not_configured");
+  }
+  if (typeof query !== "string" || query.length > 60 ||
+      !Number.isSafeInteger(limit) || limit < 1 || limit > 20) {
+    throw new GroupPersistenceError("invalid_group_search");
+  }
+
+  const search = query.trim();
+  const result = await pool.query(
+    `SELECT g.id, g.name, g.category, g.max_members, g.created_at,
+            COUNT(m.eitaa_user_id) FILTER (WHERE m.status = 'active')::int AS active_members
+     FROM groups g
+     LEFT JOIN group_memberships m ON m.group_id = g.id
+     WHERE g.visibility = 'public' AND g.status = 'active'
+       AND ($1 = '' OR g.name ILIKE $2)
+     GROUP BY g.id
+     ORDER BY g.created_at DESC, g.id
+     LIMIT $3`,
+    [search, `%${search}%`, limit]
+  );
+
+  return result.rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    activeMembers: row.active_members,
+    maxMembers: row.max_members,
+    createdAt: row.created_at
+  }));
+}
+
 async function rollbackQuietly(client) {
   try {
     await client.query("ROLLBACK");
