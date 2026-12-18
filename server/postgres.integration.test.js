@@ -109,8 +109,8 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
   try {
     await runMigrations(pool);
     await pool.query(
-      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Integration Owner'), ($2, 'Integration Deputy'), ($3, 'Integration Deputy Two'), ($4, 'Integration Ordinary')",
-      [ownerId, deputyId, secondDeputyId, ordinaryId]
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Integration Owner'), ($2, 'Integration Deputy'), ($3, 'Integration Deputy Two'), ($4, 'Integration Ordinary'), ($5, 'Integration Removed')",
+      [ownerId, deputyId, secondDeputyId, ordinaryId, removedId]
     );
     await pool.query(
       `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
@@ -122,8 +122,9 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
        VALUES ($1, $2, 'owner', 'active'),
               ($1, $3, 'member', 'active'),
               ($1, $4, 'deputy', 'active'),
-              ($1, $5, 'member', 'active')`,
-      [groupId, ownerId, deputyId, secondDeputyId, ordinaryId]
+              ($1, $5, 'member', 'active'),
+              ($1, $6, 'member', 'removed')`,
+      [groupId, ownerId, deputyId, secondDeputyId, ordinaryId, removedId]
     );
 
     const { manageGroupMember, MemberManagementError } =
