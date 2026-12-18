@@ -139,19 +139,10 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       groupId, authenticatedUser: { id: ownerId }
     });
     assert.deepEqual(removedOwner.members.map(member => member.eitaaUserId), [removedId]);
-    const removedDeputy = await listRemovedGroupMembers(pool, {
-      groupId, authenticatedUser: { id: secondDeputyId }
-    });
-    assert.deepEqual(removedDeputy.members.map(member => member.eitaaUserId), [removedId]);
     await assert.rejects(
       listRemovedGroupMembers(pool, { groupId, authenticatedUser: { id: ordinaryId } }),
       error => error instanceof MemberManagementError &&
         error.code === "removed_members_permission_denied"
-    );
-    await assert.rejects(
-      listBannedGroupMembers(pool, { groupId, authenticatedUser: { id: secondDeputyId } }),
-      error => error instanceof MemberManagementError &&
-        error.code === "banned_members_permission_denied"
     );
 
     const promoted = await manageGroupMember(pool, {
@@ -159,6 +150,15 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       targetEitaaUserId: deputyId, action: "promote_deputy"
     });
     assert.equal(promoted.completed, true);
+    const removedDeputy = await listRemovedGroupMembers(pool, {
+      groupId, authenticatedUser: { id: deputyId }
+    });
+    assert.deepEqual(removedDeputy.members.map(member => member.eitaaUserId), [removedId]);
+    await assert.rejects(
+      listBannedGroupMembers(pool, { groupId, authenticatedUser: { id: deputyId } }),
+      error => error instanceof MemberManagementError &&
+        error.code === "banned_members_permission_denied"
+    );
 
     const promotedOrdinary = await manageGroupMember(pool, {
       groupId, authenticatedUser: { id: ownerId },
