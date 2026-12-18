@@ -17,6 +17,7 @@ function createSignedInitData(overrides = {}) {
     query_id: "test-query",
     ...overrides
   });
+  if (overrides.query_id === null) fields.delete("query_id");
   const pairs = [...fields.entries()]
     .sort(([keyA], [keyB]) => keyA < keyB ? -1 : keyA > keyB ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`);
@@ -122,6 +123,15 @@ test("valid signed Eitaa initData is not issued a session until PostgreSQL is co
   assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
 });
 
+test("valid signed Eitaa initData without optional query_id is accepted", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: createSignedInitData({ query_id: null }) })
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "database_not_configured" });
+});
 test("tampered Eitaa initData is rejected", async () => {
   const fields = new URLSearchParams(createSignedInitData());
   fields.set("user", JSON.stringify({ id: 999, first_name: "Forged" }));
