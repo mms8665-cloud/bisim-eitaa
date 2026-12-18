@@ -130,6 +130,11 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     const { manageGroupMember, MemberManagementError } =
       await import("./member-management-repository.js");
 
+    const removedSeed = await pool.query(
+      "SELECT eitaa_user_id, status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, removedId]
+    );
+    assert.deepEqual(removedSeed.rows[0], { eitaa_user_id: removedId, status: "removed" });
     const removedOwner = await listRemovedGroupMembers(pool, {
       groupId, authenticatedUser: { id: ownerId }
     });
