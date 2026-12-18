@@ -21,6 +21,40 @@ function normalizeUser(user) {
   };
 }
 
+/**
+ * Finds the single group originally created by this authenticated account.
+ * The creator identity MUST come from a verified server-side session.
+ */
+export async function findGroupCreatedByUser(pool, authenticatedUser) {
+  if (!pool || typeof pool.query !== "function") {
+    throw new GroupPersistenceError("database_not_configured");
+  }
+
+  const user = normalizeUser(authenticatedUser);
+  const result = await pool.query(
+    `SELECT id, name, category, visibility, created_by, owner_id,
+            max_members, status, created_at
+     FROM groups
+     WHERE created_by = $1
+     LIMIT 1`,
+    [user.id]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    visibility: row.visibility,
+    createdBy: row.created_by,
+    ownerId: row.owner_id,
+    maxMembers: row.max_members,
+    status: row.status,
+    createdAt: row.created_at
+  };
+}
+
 async function rollbackQuietly(client) {
   try {
     await client.query("ROLLBACK");
