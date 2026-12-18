@@ -398,7 +398,9 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 200, { ok: true, ...result });
     } catch (error) {
       if (error instanceof MemberManagementError) {
-        const status = error.code === "invalid_group_id" ? 400 : 503;
+        const status = error.code === "invalid_group_id" ? 400 :
+          error.code === "group_not_found" ? 404 :
+          error.code === "removed_members_permission_denied" ? 403 : 503;
         return sendJson(response, status, { ok: false, error: error.code });
       }
       return sendJson(response, 503, { ok: false, error: "removed_members_lookup_failed" });
@@ -424,7 +426,9 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 200, { ok: true, ...result });
     } catch (error) {
       if (error instanceof MemberManagementError) {
-        const status = error.code === "invalid_group_id" ? 400 : 503;
+        const status = error.code === "invalid_group_id" ? 400 :
+          error.code === "group_not_found" ? 404 :
+          error.code === "banned_members_permission_denied" ? 403 : 503;
         return sendJson(response, status, { ok: false, error: error.code });
       }
       return sendJson(response, 503, { ok: false, error: "banned_members_lookup_failed" });
