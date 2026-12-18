@@ -416,7 +416,7 @@ test("PostgreSQL integration: hashed, expiring, revocable user sessions", { skip
 
     const expiringSession = await createSessionInDatabase(pool, user);
     await pool.query(
-      "UPDATE user_sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1",
+      "UPDATE user_sessions SET created_at = NOW() - INTERVAL '2 seconds', expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1",
       [hashSessionToken(expiringSession.token)]
     );
     assert.equal(await findSessionUser(pool, expiringSession.token), null);
