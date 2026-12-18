@@ -20,6 +20,10 @@
     .status { display: inline-block; margin-top: 14px; padding: 8px 14px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 13px; }
     .panel { margin-top: 22px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 16px; text-align: right; }
     .hint { margin: 0 0 16px; font-size: 13px; }
+    .existing-group { margin: 16px 0; padding: 16px; border-radius: 12px; background: #f8fafc; }
+    .existing-group h3 { margin: 0 0 8px; font-size: 17px; }
+    .existing-group p { margin: 6px 0 12px; font-size: 13px; }
+    .existing-group .status { margin-top: 0; }
     label { display: block; margin: 14px 0 7px; font-size: 14px; font-weight: 700; }
     input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #0f172a; font: inherit; }
     input:focus, select:focus, button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
@@ -35,6 +39,7 @@
       p { color: #cbd5e1; }
       .status { background: #1e3a8a; color: #dbeafe; }
       .panel { border-color: #475569; }
+      .existing-group { background: #0f172a; }
       input, select { background: #0f172a; color: #f8fafc; border-color: #64748b; }
     }
   </style>
@@ -52,6 +57,11 @@
     <section class="panel" aria-labelledby="create-group-title">
       <h2 id="create-group-title">ایجاد گروه جدید</h2>
       <p class="hint">در نسخه فعلی، هر حساب ایتا فقط می‌تواند یک گروه ایجاد کند. ظرفیت گروه حداکثر ۲۰ عضو است.</p>
+      <div id="existing-group" class="existing-group" hidden aria-live="polite">
+        <h3 id="existing-group-name"></h3>
+        <p id="existing-group-details"></p>
+        <span class="status" id="existing-group-status"></span>
+      </div>
       <form id="group-form">
         <fieldset id="group-fields" disabled>
           <label for="group-name">نام گروه</label>
