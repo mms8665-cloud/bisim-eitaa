@@ -205,6 +205,7 @@
         const stateLabels = { active: "فعال", suspended: "معلق", deleted: "حذف‌شده" };
         if (result.group.status === "active") {
           show("گروه شما آماده است", "اطلاعات گروه از سرور دریافت شد.");
+          await loadGroupMembers();
         } else {
           show("وضعیت گروه: " + (stateLabels[result.group.status] || "نامشخص"),
             "این حساب قبلاً گروه خود را ایجاد کرده است؛ وضعیت فعلی را از مدیر سامانه پیگیری کنید.");
@@ -392,6 +393,7 @@
     if (!sessionToken) return;
 
     const groupId = requestGroupIdInput.value.trim();
+    memberGroupIdInput.value = groupId;
     sendRequestButton.disabled = true;
     sendRequestButton.textContent = "در حال ارسال درخواست…";
     setMessage(membershipRequestMessage, "درخواست به سرور ارسال شد.");
