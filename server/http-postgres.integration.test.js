@@ -302,6 +302,9 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
           (member) => member.eitaaUserId === applicantId && member.role === "member"
         ));
       } finally {
+        await pool.query("DELETE FROM group_membership_requests WHERE eitaa_user_id = $1", [applicantId]);
+        await pool.query("DELETE FROM group_memberships WHERE eitaa_user_id = $1", [applicantId]);
+        await pool.query("DELETE FROM user_sessions WHERE eitaa_user_id = $1", [applicantId]);
         await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [applicantId]);
       }
     });
