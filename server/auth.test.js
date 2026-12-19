@@ -122,3 +122,27 @@ test("rejects a user ID that is not a string or safe integer", () => {
   );
   assert.deepEqual(result, { valid: false, error: "invalid_user_data" });
 });
+
+
+test("returns a start parameter only after validating the signed initData", () => {
+  const token = "A".repeat(43);
+  const result = validateEitaaInitData(
+    signedInitData({ start_param: token }),
+    APP_TOKEN,
+    NOW_MS
+  );
+
+  assert.equal(result.valid, true);
+  assert.equal(result.startParam, token);
+});
+
+test("ignores a start parameter that is not an invitation token", () => {
+  const result = validateEitaaInitData(
+    signedInitData({ start_param: "not-a-valid-invite-token" }),
+    APP_TOKEN,
+    NOW_MS
+  );
+
+  assert.equal(result.valid, true);
+  assert.equal(result.startParam, null);
+});
