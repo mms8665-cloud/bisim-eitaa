@@ -62,6 +62,9 @@ export function validateEitaaInitData(initData, appToken, nowMs = Date.now()) {
     return { valid: false, error: "invalid_signature" };
   }
 
+  const rawStartParam = values.get("start_param") || "";
+  const startParam = /^[A-Za-z0-9_-]{43}$/.test(rawStartParam) ? rawStartParam : null;
+
   return {
     valid: true,
     user: {
@@ -69,6 +72,7 @@ export function validateEitaaInitData(initData, appToken, nowMs = Date.now()) {
       firstName: typeof user.first_name === "string" ? user.first_name : "",
       username: typeof user.username === "string" ? user.username : null
     },
-    authDate
+    authDate,
+    startParam
   };
 }
