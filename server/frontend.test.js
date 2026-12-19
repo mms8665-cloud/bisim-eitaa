@@ -76,6 +76,12 @@ test("public group discovery UI exposes search and membership handoff controls",
   assert.equal(app.includes("innerHTML"), false);
 });
 
+test("native Eitaa BackButton is hidden on the root screen without forcing app closure", () => {
+  assert.match(app, /const backButton = webApp\\.BackButton/);
+  assert.match(app, /typeof backButton\\.hide === "function"\\) backButton\\.hide\\(\\)/);
+  assert.doesNotMatch(app, /backButtonClicked[\\s\\S]{0,160}webApp\\.close/);
+});
+
 test("first-login welcome panel is hidden by default and safely toggled by authenticated server result", () => {
   assert.match(html, /id="welcome-message"[^>]*hidden/);
   assert.match(html, /سلام! خوش اومدی به بیسیم ایتا/);
