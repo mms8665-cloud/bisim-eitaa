@@ -432,6 +432,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       const inviteeId = `it-http-invitee-${crypto.randomUUID()}`;
       const otherId = `it-http-other-${crypto.randomUUID()}`;
       let inviteToken;
+      let raceInviteeId;
 
       const loginAccount = async (id, firstName) => {
         const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
@@ -582,7 +583,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
           ok: false,
           error: "invite_already_used"
         });
-        const raceInviteeId = `it-http-race-invitee-${crypto.randomUUID()}`;
+        raceInviteeId = `it-http-race-invitee-${crypto.randomUUID()}`;
         const raceCreated = await fetch(createEndpoint, {
           method: "POST",
           headers: {
@@ -632,11 +633,11 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         );
         await pool.query(
           "DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = ANY($2::text[])",
-          [groupId, [inviteeId, otherId]]
+          [groupId, [inviteeId, otherId, ...(raceInviteeId ? [raceInviteeId] : [])]]
         );
         await pool.query(
           "DELETE FROM user_sessions WHERE eitaa_user_id = ANY($1::text[])",
-          [[inviteeId, otherId]]
+          [[inviteeId, otherId, ...(raceInviteeId ? [raceInviteeId] : [])]]
         );
         await pool.query(
           "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
