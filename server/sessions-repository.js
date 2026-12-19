@@ -29,15 +29,22 @@ export async function createSessionInDatabase(pool, user) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
+    const insertedUser = await client.query(
       `INSERT INTO users (eitaa_user_id, first_name, username)
        VALUES ($1, $2, $3)
-       ON CONFLICT (eitaa_user_id) DO UPDATE SET
-         first_name = EXCLUDED.first_name,
-         username = EXCLUDED.username,
-         updated_at = NOW()`,
+       ON CONFLICT (eitaa_user_id) DO NOTHING
+       RETURNING eitaa_user_id`,
       [user.id, user.firstName, user.username]
     );
+    const isNewUser = insertedUser.rowCount === 1;
+    if (!isNewUser) {
+      await client.query(
+        `UPDATE users
+         SET first_name = $2, username = $3, updated_at = NOW()
+         WHERE eitaa_user_id = $1`,
+        [user.id, user.firstName, user.username]
+      );
+    }
     const result = await client.query(
       `INSERT INTO user_sessions (token_hash, eitaa_user_id, expires_at)
        VALUES ($1, $2, NOW() + INTERVAL '7 days')
@@ -48,7 +55,8 @@ export async function createSessionInDatabase(pool, user) {
     return {
       token,
       expiresAt: result.rows[0].expires_at,
-      expiresIn: SESSION_TTL_SECONDS
+      expiresIn: SESSION_TTL_SECONDS,
+      isNewUser
     };
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch {}
