@@ -89,3 +89,10 @@ test("first-login welcome panel is hidden by default and safely toggled by authe
   assert.match(html, /قابلیت مکالمه صوتی هنوز در حال تکمیل است/);
   assert.match(app, /welcomeMessage\.hidden = result\.isNewUser !== true/);
 });
+
+test("frontend avoids dynamic code execution and runtime script injection", () => {
+  assert.doesNotMatch(app, /\\beval\\s*\\(/);
+  assert.doesNotMatch(app, /\\bnew\\s+Function\\b/);
+  assert.doesNotMatch(app, /document\\.createElement\\s*\\(\\s*["']script["']\\s*\\)/i);
+  assert.doesNotMatch(app, /\\b(?:WebSocket|EventSource|Worker|SharedWorker)\\s*\\(/);
+});
