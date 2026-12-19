@@ -582,10 +582,53 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
           ok: false,
           error: "invite_already_used"
         });
+        const raceInviteeId = `it-http-race-invitee-${crypto.randomUUID()}`;
+        const raceCreated = await fetch(createEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionToken}`
+          },
+          body: JSON.stringify({ invitedEitaaUserId: raceInviteeId })
+        });
+        assert.equal(raceCreated.status, 201);
+        const raceCreatedBody = await raceCreated.json();
+        const raceInviteToken = raceCreatedBody.invitation.token;
+        const raceInviteeToken = await loginAccount(raceInviteeId, "Race Invitee");
+
+        const concurrentResponses = await Promise.all([1, 2].map(() => fetch(acceptEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${raceInviteeToken}`
+          },
+          body: JSON.stringify({ token: raceInviteToken })
+        })));
+        assert.deepEqual(
+          concurrentResponses.map((response) => response.status).sort((a, b) => a - b),
+          [200, 409]
+        );
+        const concurrentBodies = await Promise.all(concurrentResponses.map((response) => response.json()));
+        assert.equal(concurrentBodies.filter((body) => body.ok && body.membership?.joined).length, 1);
+        assert.equal(concurrentBodies.filter((body) => body.error === "invite_already_used").length, 1);
+
+        const raceTokenHash = crypto.createHash("sha256").update(raceInviteToken).digest("hex");
+        const raceStored = await pool.query(
+          "SELECT used_at FROM group_invites WHERE token_hash = $1",
+          [raceTokenHash]
+        );
+        assert.equal(raceStored.rowCount, 1);
+        assert.ok(raceStored.rows[0].used_at);
+        const raceMembership = await pool.query(
+          "SELECT status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+          [groupId, raceInviteeId]
+        );
+        assert.equal(raceMembership.rowCount, 1);
+        assert.equal(raceMembership.rows[0].status, "active");
       } finally {
         await pool.query(
           "DELETE FROM group_invites WHERE group_id = $1 AND invited_eitaa_user_id = ANY($2::text[])",
-          [groupId, [inviteeId, otherId]]
+          [groupId, [inviteeId, otherId, raceInviteeId]]
         );
         await pool.query(
           "DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = ANY($2::text[])",
