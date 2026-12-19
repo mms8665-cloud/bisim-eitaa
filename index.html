@@ -7,56 +7,7 @@
   <script src="https://developer.eitaa.com/eitaa-web-app.js"></script>
   <script src="./config.js"></script>
   <title>بیسیم ایتا</title>
-  <style>
-    :root { color-scheme: light dark; font-family: Tahoma, Arial, sans-serif; }
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #f1f5f9; color: #0f172a; }
-    main { width: min(100%, 620px); padding: 26px; border-radius: 22px; background: #fff; box-shadow: 0 12px 36px #0f172a18; }
-    header { text-align: center; }
-    .mark { width: 70px; height: 70px; margin: 0 auto 16px; display: grid; place-items: center; border-radius: 22px; background: #1d4ed8; color: white; font-size: 34px; }
-    h1 { margin: 0 0 8px; font-size: 25px; }
-    h2 { margin: 0 0 14px; font-size: 19px; }
-    h3 { margin: 0 0 8px; font-size: 16px; }
-    p { line-height: 1.9; color: #475569; margin: 8px 0; }
-    .status { display: inline-block; margin-top: 14px; padding: 8px 14px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 13px; }
-    .panel { margin-top: 20px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 16px; text-align: right; }
-    .hint { margin: 0 0 16px; font-size: 13px; }
-    .existing-group { margin: 16px 0; padding: 16px; border-radius: 12px; background: #f8fafc; }
-    .existing-group h3 { margin: 0 0 8px; font-size: 17px; }
-    .existing-group p { margin: 6px 0 12px; font-size: 13px; }
-    .existing-group .status { margin-top: 0; }
-    label { display: block; margin: 14px 0 7px; font-size: 14px; font-weight: 700; }
-    input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #0f172a; font: inherit; }
-    input.code-input { direction: ltr; text-align: left; font-family: Consolas, monospace; }
-    input:focus, select:focus, button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
-    fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-    fieldset:disabled { opacity: .58; }
-    button { width: 100%; min-height: 46px; margin-top: 16px; padding: 10px 14px; border: 0; border-radius: 11px; background: #1d4ed8; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
-    button:disabled { cursor: not-allowed; background: #64748b; }
-    button.secondary { background: #475569; }
-    .inline-actions { display: flex; gap: 8px; }
-    .inline-actions button { flex: 1; width: auto; margin-top: 8px; }
-    .message { min-height: 22px; margin-top: 10px; font-size: 13px; }
-    .token-result { margin-top: 14px; padding: 14px; border-radius: 12px; background: #eff6ff; }
-    .token-result p { font-size: 13px; }
-    .request-list { display: grid; gap: 10px; margin-top: 14px; }
-    .request-item { padding: 12px; border: 1px solid #e2e8f0; border-radius: 11px; }
-    .request-item p { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
-    .code-text { direction: ltr; unicode-bidi: plaintext; overflow-wrap: anywhere; font-family: Consolas, monospace; }
-    #form-message { min-height: 24px; margin-top: 12px; font-size: 13px; }
-    .footnote { margin-top: 18px; font-size: 12px; text-align: center; }
-    @media (prefers-color-scheme: dark) {
-      body { background: #0f172a; color: #f8fafc; }
-      main { background: #1e293b; }
-      p { color: #cbd5e1; }
-      .status { background: #1e3a8a; color: #dbeafe; }
-      .panel { border-color: #475569; }
-      .existing-group, .request-item { background: #0f172a; border-color: #475569; }
-      .token-result { background: #172554; }
-      input, select { background: #0f172a; color: #f8fafc; border-color: #64748b; }
-    }
-  </style>
+    <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <main>
