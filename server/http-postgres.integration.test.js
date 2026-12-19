@@ -428,6 +428,138 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       }
     });
 
+    await t.test("invitation routes enforce account binding, single use, and permissions", async () => {
+      const inviteeId = `it-http-invitee-${crypto.randomUUID()}`;
+      const otherId = `it-http-other-${crypto.randomUUID()}`;
+      let inviteToken;
+
+      const loginAccount = async (id, firstName) => {
+        const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            initData: createSignedInitData({ id, first_name: firstName })
+          })
+        });
+        assert.equal(response.status, 200);
+        return (await response.json()).session.token;
+      };
+
+      try {
+        const createEndpoint = `${baseUrl}/api/v1/groups/${groupId}/invites`;
+        const missingAuth = await fetch(createEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ invitedEitaaUserId: inviteeId })
+        });
+        assert.equal(missingAuth.status, 401);
+
+        const otherToken = await loginAccount(otherId, "Other Account");
+        const forbiddenCreate = await fetch(createEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${otherToken}`
+          },
+          body: JSON.stringify({ invitedEitaaUserId: inviteeId })
+        });
+        assert.equal(forbiddenCreate.status, 403);
+        assert.deepEqual(await forbiddenCreate.json(), {
+          ok: false,
+          error: "invite_permission_denied"
+        });
+
+        const created = await fetch(createEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionToken}`
+          },
+          body: JSON.stringify({ invitedEitaaUserId: inviteeId })
+        });
+        assert.equal(created.status, 201);
+        const createdBody = await created.json();
+        assert.equal(createdBody.ok, true);
+        assert.equal(createdBody.invitation.invitedEitaaUserId, inviteeId);
+        inviteToken = createdBody.invitation.token;
+        assert.match(inviteToken, /^[A-Za-z0-9_-]{43}$/);
+
+        const acceptEndpoint = `${baseUrl}/api/v1/invites/accept`;
+        const wrongAccount = await fetch(acceptEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${otherToken}`
+          },
+          body: JSON.stringify({ token: inviteToken })
+        });
+        assert.equal(wrongAccount.status, 403);
+        assert.deepEqual(await wrongAccount.json(), {
+          ok: false,
+          error: "invite_wrong_account"
+        });
+
+        const inviteeToken = await loginAccount(inviteeId, "Invited Account");
+        const accepted = await fetch(acceptEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${inviteeToken}`
+          },
+          body: JSON.stringify({ token: inviteToken })
+        });
+        assert.equal(accepted.status, 200);
+        const acceptedBody = await accepted.json();
+        assert.equal(acceptedBody.ok, true);
+        assert.equal(acceptedBody.membership.joined, true);
+        assert.equal(acceptedBody.membership.groupId, groupId);
+
+        const tokenHash = crypto.createHash("sha256").update(inviteToken).digest("hex");
+        const storedInvite = await pool.query(
+          `SELECT token_hash, invited_eitaa_user_id, used_at
+           FROM group_invites
+           WHERE token_hash = $1`,
+          [tokenHash]
+        );
+        assert.equal(storedInvite.rowCount, 1);
+        assert.equal(storedInvite.rows[0].token_hash, tokenHash);
+        assert.equal(storedInvite.rows[0].invited_eitaa_user_id, inviteeId);
+        assert.ok(storedInvite.rows[0].used_at);
+        assert.notEqual(storedInvite.rows[0].token_hash, inviteToken);
+
+        const reused = await fetch(acceptEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${inviteeToken}`
+          },
+          body: JSON.stringify({ token: inviteToken })
+        });
+        assert.equal(reused.status, 409);
+        assert.deepEqual(await reused.json(), {
+          ok: false,
+          error: "invite_already_used"
+        });
+      } finally {
+        await pool.query(
+          "DELETE FROM group_invites WHERE group_id = $1 AND invited_eitaa_user_id = ANY($2::text[])",
+          [groupId, [inviteeId, otherId]]
+        );
+        await pool.query(
+          "DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = ANY($2::text[])",
+          [groupId, [inviteeId, otherId]]
+        );
+        await pool.query(
+          "DELETE FROM user_sessions WHERE eitaa_user_id = ANY($1::text[])",
+          [[inviteeId, otherId]]
+        );
+        await pool.query(
+          "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
+          [[inviteeId, otherId]]
+        );
+      }
+    });
+
     await t.test("one-group limit and caller-supplied identity fields are enforced", async () => {
       const secondGroup = await fetch(`${baseUrl}/api/v1/groups`, {
         method: "POST",
