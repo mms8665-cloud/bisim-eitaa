@@ -64,3 +64,5 @@ jobs:
         run: npm run check
       - name: Run backend and PostgreSQL integration tests
         run: npm test
+      - name: Build production API container
+        run: docker build --tag bisim-eitaa-api:test ..
