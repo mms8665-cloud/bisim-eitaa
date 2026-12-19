@@ -641,7 +641,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         );
         await pool.query(
           "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
-          [[inviteeId, otherId]]
+          [[inviteeId, otherId, ...(raceInviteeId ? [raceInviteeId] : [])]]
         );
       }
     });
