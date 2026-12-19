@@ -92,6 +92,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       const body = await response.json();
       assert.equal(body.ok, true);
       assert.equal(body.authenticated, true);
+      assert.equal(body.isNewUser, true, "the first account login should be identified exactly once");
       assert.deepEqual(body.user, {
         id: userId,
         firstName: user.first_name,
@@ -100,6 +101,15 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       assert.match(body.session.token, /^[A-Za-z0-9_-]{43}$/);
       assert.equal(body.session.expiresIn, 7 * 24 * 60 * 60);
       sessionToken = body.session.token;
+
+      const repeatLogin = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: createSignedInitData(user) })
+      });
+      assert.equal(repeatLogin.status, 200);
+      const repeatLoginBody = await repeatLogin.json();
+      assert.equal(repeatLoginBody.isNewUser, false, "existing accounts must not receive the first-login welcome again");
 
       const tokenHash = crypto.createHash("sha256").update(sessionToken).digest("hex");
       const stored = await pool.query(
