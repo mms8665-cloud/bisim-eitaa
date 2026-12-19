@@ -1034,6 +1034,12 @@
       currentEitaaUserId = String(result.user.id);
       currentAccountId.textContent = currentEitaaUserId;
       setAuthenticatedToolsVisible(true);
+      if (typeof result.startParam === "string" &&
+          /^[A-Za-z0-9_-]{43}$/.test(result.startParam)) {
+        inviteTokenInput.value = result.startParam;
+        setMessage(inviteAcceptMessage,
+          "کد دعوت از پیوند برنامک دریافت شد؛ برای عضویت، دکمه پذیرش را بزنید.");
+      }
       show("ورود با موفقیت تأیید شد", "سلام " + (result.user.firstName || "کاربر ایتا") + "؛ در حال دریافت وضعیت گروه شما هستیم.");
       await loadMyGroup();
     } catch {
