@@ -1,5 +1,6 @@
 (function () {
   const status = document.getElementById("sdk-status");
+  const welcomeMessage = document.getElementById("welcome-message");
   const details = document.getElementById("sdk-details");
   const form = document.getElementById("group-form");
   const fields = document.getElementById("group-fields");
@@ -1020,6 +1021,7 @@
       }
 
       sessionToken = result.session.token;
+      welcomeMessage.hidden = result.isNewUser !== true;
       currentEitaaUserId = String(result.user.id);
       currentAccountId.textContent = currentEitaaUserId;
       setAuthenticatedToolsVisible(true);
