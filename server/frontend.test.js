@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [html, app] = await Promise.all([
+const [html, app, css] = await Promise.all([
   readFile(new URL("../index.html", import.meta.url), "utf8"),
-  readFile(new URL("../app.js", import.meta.url), "utf8")
+  readFile(new URL("../app.js", import.meta.url), "utf8"),
+  readFile(new URL("../style.css", import.meta.url), "utf8")
 ]);
 
 function collectMatches(source, expression) {
@@ -48,6 +49,17 @@ test("page loads the local configuration and application scripts", () => {
   assert.ok(html.includes('src="./app.js"'));
 });
 
+test("page loads a non-empty external stylesheet", () => {
+  assert.equal((html.match(/<link\b[^>]*rel="stylesheet"[^>]*>/g) || []).length, 1);
+  assert.match(html, /<link\b[^>]*href="\.\/style\.css"[^>]*>/);
+  assert.ok(css.trim().length > 0, "style.css must not be empty");
+});
+
+test("frontend HTML does not reintroduce inline scripts, handlers, or styles", () => {
+  assert.doesNotMatch(html, /<script\b(?![^>]*\bsrc\s*=)[^>]*>/i);
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
+  assert.doesNotMatch(html, /\sstyle\s*=/i);
+});
 
 test("public group discovery UI exposes search and membership handoff controls", () => {
   for (const id of [
@@ -57,7 +69,7 @@ test("public group discovery UI exposes search and membership handoff controls",
     assert.ok(html.includes('id="' + id + '"'), "missing discovery UI element: " + id);
   }
   assert.ok(app.includes('"/api/v1/groups/discover?q="'));
-  assert.ok(app.includes('requestGroupIdInput.value = group.id'));
+  assert.ok(app.includes("requestGroupIdInput.value = group.id"));
   assert.ok(app.includes('document.createElement("article")'));
   assert.ok(app.includes("title.textContent = group.name"));
   assert.equal(app.includes("insertAdjacentHTML"), false);
