@@ -1,0 +1,21 @@
+# Git
+.git
+.github
+
+# Dependencies and local build output
+node_modules
+**/node_modules
+coverage
+dist
+build
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode
+.idea
