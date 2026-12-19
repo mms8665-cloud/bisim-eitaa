@@ -118,6 +118,7 @@ const server = http.createServer(async (request, response) => {
         ok: true,
         authenticated: true,
         user: result.user,
+        startParam: result.startParam,
         isNewUser: session.isNewUser,
         session: { token: session.token, expiresAt: session.expiresAt, expiresIn: session.expiresIn }
       });
