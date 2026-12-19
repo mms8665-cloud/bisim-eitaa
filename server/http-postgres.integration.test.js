@@ -499,6 +499,48 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
           error: "invite_wrong_account"
         });
 
+        const malformedToken = await fetch(acceptEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${otherToken}`
+          },
+          body: JSON.stringify({ token: "short" })
+        });
+        assert.equal(malformedToken.status, 400);
+        assert.deepEqual(await malformedToken.json(), {
+          ok: false,
+          error: "invalid_invite_token"
+        });
+
+        const unknownToken = await fetch(acceptEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${otherToken}`
+          },
+          body: JSON.stringify({ token: "B".repeat(43) })
+        });
+        assert.equal(unknownToken.status, 404);
+        assert.deepEqual(await unknownToken.json(), {
+          ok: false,
+          error: "invite_not_found"
+        });
+
+        const extraFields = await fetch(acceptEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${otherToken}`
+          },
+          body: JSON.stringify({ token: "B".repeat(43), invitedEitaaUserId: inviteeId })
+        });
+        assert.equal(extraFields.status, 400);
+        assert.deepEqual(await extraFields.json(), {
+          ok: false,
+          error: "invalid_invite_data"
+        });
+
         const inviteeToken = await loginAccount(inviteeId, "Invited Account");
         const accepted = await fetch(acceptEndpoint, {
           method: "POST",
