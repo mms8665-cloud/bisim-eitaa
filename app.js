@@ -985,6 +985,15 @@
     if (typeof webApp.ready === "function") webApp.ready();
     if (typeof webApp.expand === "function") webApp.expand();
 
+    // This is the root screen; keep the native BackButton hidden here.
+    // A visible BackButton must only be enabled when a real in-app subview exists.
+    try {
+      const backButton = webApp.BackButton;
+      if (backButton && typeof backButton.hide === "function") backButton.hide();
+    } catch {
+      // Older Eitaa clients may not expose BackButton.
+    }
+
     const initData = typeof webApp.initData === "string" ? webApp.initData : "";
     if (!initData) {
       show("اطلاعات ورود دریافت نشد", "برنامک را از مسیر رسمی داخل ایتا باز کنید و دوباره امتحان کنید.");
