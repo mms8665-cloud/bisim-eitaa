@@ -75,3 +75,10 @@ test("public group discovery UI exposes search and membership handoff controls",
   assert.equal(app.includes("insertAdjacentHTML"), false);
   assert.equal(app.includes("innerHTML"), false);
 });
+
+test("first-login welcome panel is hidden by default and safely toggled by authenticated server result", () => {
+  assert.match(html, /id="welcome-message"[^>]*hidden/);
+  assert.match(html, /سلام! خوش اومدی به بیسیم ایتا/);
+  assert.match(html, /قابلیت مکالمه صوتی هنوز در حال تکمیل است/);
+  assert.match(app, /welcomeMessage\.hidden = result\.isNewUser !== true/);
+});
