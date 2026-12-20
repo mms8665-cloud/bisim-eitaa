@@ -708,10 +708,10 @@ test("PostgreSQL integration: account deletion removes owned groups and anonymiz
     );
     await pool.query(
       `INSERT INTO group_audit_log (group_id, actor_eitaa_user_id, event_type, details)
-       VALUES ($1, $2, 'owned_group_event', $3::jsonb),
-              ($4, $2, 'surviving_group_event', jsonb_build_object('targetEitaaUserId', $5::text)),
-              ($4, $6, 'invite_created', jsonb_build_object('invitedEitaaUserId', $5::text)),
-              ($4, $6, 'membership_request_decided', jsonb_build_object('memberEitaaUserId', $5::text))`,
+       VALUES ($1, $2, 'account_deletion_owned_event', $3::jsonb),
+              ($4, $2, 'account_deletion_surviving_event', jsonb_build_object('targetEitaaUserId', $5::text)),
+              ($4, $6, 'account_deletion_invite_event', jsonb_build_object('invitedEitaaUserId', $5::text)),
+              ($4, $6, 'account_deletion_request_event', jsonb_build_object('memberEitaaUserId', $5::text))`,
       [ownedGroupId, accountId, JSON.stringify(ownedAuditDetails), survivingGroupId, accountId, otherId]
     );
 
@@ -760,15 +760,15 @@ test("PostgreSQL integration: account deletion removes owned groups and anonymiz
     const audit = await pool.query(
       `SELECT group_id, actor_eitaa_user_id, event_type, details
        FROM group_audit_log
-       WHERE event_type IN ('owned_group_event', 'surviving_group_event',
-                            'invite_created', 'membership_request_decided')
+       WHERE event_type IN ('account_deletion_owned_event', 'account_deletion_surviving_event',
+                            'account_deletion_invite_event', 'account_deletion_request_event')
        ORDER BY event_type`
     );
     assert.deepEqual(audit.rows, [
-      { group_id: survivingGroupId, actor_eitaa_user_id: otherId, event_type: "invite_created", details: {} },
-      { group_id: survivingGroupId, actor_eitaa_user_id: otherId, event_type: "membership_request_decided", details: {} },
-      { group_id: null, actor_eitaa_user_id: null, event_type: "owned_group_event", details: ownedAuditDetails },
-      { group_id: survivingGroupId, actor_eitaa_user_id: null, event_type: "surviving_group_event", details: {} }
+      { group_id: survivingGroupId, actor_eitaa_user_id: otherId, event_type: "account_deletion_invite_event", details: {} },
+      { group_id: survivingGroupId, actor_eitaa_user_id: otherId, event_type: "account_deletion_request_event", details: {} },
+      { group_id: null, actor_eitaa_user_id: null, event_type: "account_deletion_owned_event", details: ownedAuditDetails },
+      { group_id: survivingGroupId, actor_eitaa_user_id: null, event_type: "account_deletion_surviving_event", details: {} }
     ]);
   } finally {
     await pool.query("DELETE FROM groups WHERE id = ANY($1::uuid[])", [[ownedGroupId, survivingGroupId]]).catch(() => {});
