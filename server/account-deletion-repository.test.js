@@ -34,6 +34,7 @@ test("account deletion is transactional and removes owned groups before the user
   assert.equal(sql[0], "BEGIN");
   assert.ok(sql.indexOf("DELETE FROM groups WHERE owner_id = $1") < sql.indexOf("DELETE FROM users WHERE eitaa_user_id = $1 RETURNING eitaa_user_id"));
   assert.ok(sql.includes("UPDATE group_membership_requests SET decided_by = NULL WHERE decided_by = $1"));
+  assert.ok(sql.some(value => value.includes("details = CASE WHEN jsonb_typeof(details)")));
   assert.ok(sql.includes("UPDATE group_audit_log SET actor_eitaa_user_id = NULL WHERE actor_eitaa_user_id = $1"));
   assert.equal(sql.at(-1), "COMMIT");
   assert.equal(fake.isReleased(), true);
