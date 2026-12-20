@@ -146,3 +146,29 @@ test("ignores a start parameter that is not an invitation token", () => {
   assert.equal(result.valid, true);
   assert.equal(result.startParam, null);
 });
+
+test("rejects an empty or oversized Eitaa user ID", () => {
+  for (const id of ["", "x".repeat(129)]) {
+    const result = validateEitaaInitData(
+      signedInitData({ user: JSON.stringify({ id }) }),
+      APP_TOKEN,
+      NOW_MS
+    );
+    assert.deepEqual(result, { valid: false, error: "invalid_user_data" });
+  }
+});
+
+test("rejects Eitaa profile fields longer than the database limits", () => {
+  const cases = [
+    { id: 123456, first_name: "x".repeat(129) },
+    { id: 123456, username: "x".repeat(65) }
+  ];
+  for (const user of cases) {
+    const result = validateEitaaInitData(
+      signedInitData({ user: JSON.stringify(user) }),
+      APP_TOKEN,
+      NOW_MS
+    );
+    assert.deepEqual(result, { valid: false, error: "invalid_user_data" });
+  }
+});
