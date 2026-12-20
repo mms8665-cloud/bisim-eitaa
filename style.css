@@ -28,6 +28,13 @@
     .inline-actions { display: flex; gap: 8px; }
     .inline-actions button { flex: 1; width: auto; margin-top: 8px; }
     .message { min-height: 22px; margin-top: 10px; font-size: 13px; }
+    .danger-zone { margin-top: 22px; padding: 16px; border: 1px solid #ef4444; border-radius: 12px; background: #fff7f7; }
+    .danger-zone h3 { color: #991b1b; }
+    .confirmation-label { display: flex; align-items: flex-start; gap: 9px; line-height: 1.8; }
+    .confirmation-label input { width: 20px; min-width: 20px; height: 20px; min-height: 20px; margin-top: 3px; }
+    button.danger-button { background: #b91c1c; }
+    button.danger-button:disabled { background: #94a3b8; }
+    @media (prefers-color-scheme: dark) { .danger-zone { background: #2b171b; border-color: #7f1d1d; } .danger-zone h3 { color: #fecaca; } }
     .token-result { margin-top: 14px; padding: 14px; border-radius: 12px; background: #eff6ff; }
     .token-result p { font-size: 13px; }
     .request-list { display: grid; gap: 10px; margin-top: 14px; }
