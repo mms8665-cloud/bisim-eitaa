@@ -338,6 +338,10 @@ const server = http.createServer(async (request, response) => {
     if (request.method !== "GET" && request.method !== "POST") {
       return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
     }
+    const offset = request.method === "GET" ? getMemberListOffset(request) : 0;
+    if (request.method === "GET" && offset === null) {
+      return sendJson(response, 400, { ok: false, error: "invalid_membership_request_pagination" });
+    }
     const token = getBearerToken(request);
     if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
     if (!databasePool) {
@@ -356,10 +360,6 @@ const server = http.createServer(async (request, response) => {
 
     try {
       if (request.method === "GET") {
-        const offset = getMemberListOffset(request);
-        if (offset === null) {
-          return sendJson(response, 400, { ok: false, error: "invalid_membership_request_pagination" });
-        }
         const result = await listPendingMembershipRequests(databasePool, {
           groupId: membershipRequestsMatch[1],
           authenticatedUser: user,

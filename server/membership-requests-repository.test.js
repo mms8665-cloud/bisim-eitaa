@@ -162,7 +162,7 @@ test("only an active owner or deputy may list pending requests", async () => {
     nextOffset: null
   });
   const listQuery = pool.calls.find(call => call.sql.startsWith("SELECT r.id, r.eitaa_user_id"));
-  assert.match(listQuery.sql, /ORDER BY r\\.requested_at ASC, r\\.id ASC LIMIT \\$2 OFFSET \\$3/);
+  assert.match(listQuery.sql, /ORDER BY r\.requested_at ASC, r\.id ASC LIMIT \$2 OFFSET \$3/);
   assert.deepEqual(listQuery.values, [GROUP_ID, 51, 0]);
 
   const empty = makePool({ requests: [] });

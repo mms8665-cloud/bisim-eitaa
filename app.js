@@ -1159,7 +1159,8 @@
     copyText(existingGroupId.textContent, createInviteMessage));
   document.getElementById("copy-invite-token").addEventListener("click", () =>
     copyText(issuedInviteToken.value, createInviteMessage));
-  loadRequestsButton.addEventListener("click", loadPendingRequests);
+  loadRequestsButton.addEventListener("click", () => loadPendingRequests(false));
+  loadMoreRequestsButton.addEventListener("click", () => loadPendingRequests(true));
   loadBannedMembersButton.addEventListener("click", () => loadBannedMembers(false));
   loadRemovedMembersButton.addEventListener("click", () => loadRemovedMembers(false));
   loadMoreBannedMembersButton.addEventListener("click", () => loadBannedMembers(true));
