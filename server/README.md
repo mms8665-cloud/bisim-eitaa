@@ -40,14 +40,14 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 - `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Accepts only `name`, `category`, and `visibility`; the owner membership and group record are committed in one transaction.
 - `GET /api/v1/groups/:groupId/members`: returns the active roster to an authenticated active member.
 - `POST /api/v1/groups/:groupId/requests`: creates a membership request for approval/public groups. Private groups remain invite-only.
-- `GET /api/v1/groups/:groupId/requests`: lists pending requests for active owners and deputies.
+- `GET /api/v1/groups/:groupId/requests?offset=<number>`: lists pending requests for active owners and deputies in pages of 50; `offset` defaults to 0 and is bounded to 100,000.
 - `POST /api/v1/groups/:groupId/requests/:requestId/decision`: approves or rejects a pending request. Approval enforces the 20-member capacity and adds the applicant as a normal member.
 - `POST /api/v1/groups/:groupId/leave`: lets a non-owner leave. The owner must transfer ownership first.
 - `POST /api/v1/groups/:groupId/members/:targetEitaaUserId/action`: performs one of `remove`, `ban`, `unban`, `promote_deputy`, `demote_deputy`, or `transfer_owner`, subject to role and target-state rules.
 - `GET /api/v1/groups/:groupId/removed-members?offset=<number>`: lists removed accounts to active owners and deputies in pages of 50; `offset` defaults to 0 and is bounded to 100,000.
 - `GET /api/v1/groups/:groupId/banned-members?offset=<number>`: lists banned accounts to the active group owner only in pages of 50; `offset` defaults to 0 and is bounded to 100,000.
 
-Both member-list endpoints return `nextOffset` when another page is available, otherwise `null`. The UI loads later pages only when requested.
+Member-list endpoints and the pending-request endpoint return `nextOffset` when another page is available, otherwise `null`. The UI loads later pages only when requested.
 
 ### Invitations
 
@@ -81,7 +81,7 @@ The Eitaa verifier uses the documented HMAC-SHA256 validation procedure. It reje
 
 GitHub Actions runs syntax checks and the backend test suite on Node.js 24 and 26. Its PostgreSQL service container applies the real migrations and runs the PostgreSQL integration test; this is temporary CI infrastructure, not a production database.
 
-Implemented backend areas include Eitaa launch-data validation, persistent sessions, group creation, member roster, invitations, join requests, member removal/ban controls, deputy assignment, ownership transfer, leaving, removed/banned member lists, and audit events.
+Implemented backend areas include Eitaa launch-data validation, persistent sessions, group creation, member roster, invitations, join requests, member removal/ban controls, deputy assignment, ownership transfer, leaving, removed/banned member lists, paginated pending membership requests, and audit events.
 
 Not yet implemented: Eitaa deep-link delivery for invitation tokens and realtime push-to-talk audio. These capabilities must not be presented as available until implemented and tested.
 

@@ -462,6 +462,20 @@ test("group member roster endpoint rejects write methods", async () => {
 });
 
 
+test("membership request listing rejects malformed pagination before authentication", async () => {
+  for (const path of [
+    "/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests?offset=-1",
+    "/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests?offset=1&offset=2",
+    "/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/requests?offset=100001"
+  ]) {
+    const response = await fetch(baseUrl + path);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      ok: false, error: "invalid_membership_request_pagination"
+    });
+  }
+});
+
 test("removed and banned member list endpoints reject malformed pagination before authentication", async () => {
   for (const path of [
     "/api/v1/groups/123e4567-e89b-42d3-a456-426614174000/removed-members?offset=-1",

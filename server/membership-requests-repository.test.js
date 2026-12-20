@@ -41,7 +41,7 @@ function makePool(options = {}) {
         return { rows: [{ id: REQUEST_ID, status: "pending", requested_at: "2026-12-18T00:00:00.000Z" }] };
       }
       if (normalized.startsWith("SELECT r.id, r.eitaa_user_id")) {
-        return { rows: options.requests || [{
+        return { rows: options.requests ?? [{
           id: REQUEST_ID,
           eitaa_user_id: MEMBER.id,
           first_name: "کاربر آزمایشی",
@@ -151,13 +151,52 @@ test("only an active owner or deputy may list pending requests", async () => {
     groupId: GROUP_ID,
     authenticatedUser: OWNER
   });
-  assert.deepEqual(rows, [{
-    id: REQUEST_ID,
-    eitaaUserId: MEMBER.id,
-    firstName: "کاربر آزمایشی",
-    username: "test_user",
-    requestedAt: "2026-12-18T00:00:00.000Z"
-  }]);
+  assert.deepEqual(rows, {
+    requests: [{
+      id: REQUEST_ID,
+      eitaaUserId: MEMBER.id,
+      firstName: "کاربر آزمایشی",
+      username: "test_user",
+      requestedAt: "2026-12-18T00:00:00.000Z"
+    }],
+    nextOffset: null
+  });
+  const listQuery = pool.calls.find(call => call.sql.startsWith("SELECT r.id, r.eitaa_user_id"));
+  assert.match(listQuery.sql, /ORDER BY r\\.requested_at ASC, r\\.id ASC LIMIT \\$2 OFFSET \\$3/);
+  assert.deepEqual(listQuery.values, [GROUP_ID, 51, 0]);
+
+  const empty = makePool({ requests: [] });
+  assert.deepEqual(await listPendingMembershipRequests(empty, {
+    groupId: GROUP_ID, authenticatedUser: OWNER
+  }), { requests: [], nextOffset: null });
+
+  const pageRows = Array.from({ length: 51 }, (_, index) => ({
+    id: `request-${index}`, eitaa_user_id: `user-${index}`,
+    first_name: "کاربر", username: null, requested_at: "2026-12-18T00:00:00.000Z"
+  }));
+  const firstPage = makePool({ requests: pageRows });
+  const page = await listPendingMembershipRequests(firstPage, {
+    groupId: GROUP_ID, authenticatedUser: OWNER, offset: 50
+  });
+  assert.equal(page.requests.length, 50);
+  assert.equal(page.nextOffset, 100);
+  const pageQuery = firstPage.calls.find(call => call.sql.startsWith("SELECT r.id, r.eitaa_user_id"));
+  assert.deepEqual(pageQuery.values, [GROUP_ID, 51, 50]);
+
+  const lastPage = makePool({ requests: [pageRows[50]] });
+  const last = await listPendingMembershipRequests(lastPage, {
+    groupId: GROUP_ID, authenticatedUser: OWNER, offset: 50
+  });
+  assert.equal(last.requests.length, 1);
+  assert.equal(last.nextOffset, null);
+
+  await assert.rejects(
+    listPendingMembershipRequests(makePool(), {
+      groupId: GROUP_ID, authenticatedUser: OWNER, offset: 100001
+    }),
+    error => error instanceof MembershipRequestError &&
+      error.code === "invalid_membership_request_pagination"
+  );
 
   const denied = makePool({ manager: { role: "member", status: "active" } });
   await assert.rejects(

@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MEMBERSHIP_REQUEST_PAGE_SIZE = 50;
+const MAX_MEMBERSHIP_REQUEST_OFFSET = 100_000;
 
 export class MembershipRequestError extends Error {
   constructor(code, message = code) {
@@ -153,6 +155,11 @@ export async function listPendingMembershipRequests(pool, input) {
 
   const actor = normalizeUser(input?.authenticatedUser);
   const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const offset = input?.offset ?? 0;
+  if (!Number.isSafeInteger(offset) || offset < 0 ||
+      offset > MAX_MEMBERSHIP_REQUEST_OFFSET) {
+    throw new MembershipRequestError("invalid_membership_request_pagination");
+  }
   const client = await pool.connect();
 
   try {
@@ -165,19 +172,24 @@ export async function listPendingMembershipRequests(pool, input) {
        FROM group_membership_requests r
        JOIN users u ON u.eitaa_user_id = r.eitaa_user_id
        WHERE r.group_id = $1 AND r.status = 'pending'
-       ORDER BY r.requested_at ASC
-       LIMIT 100`,
-      [groupId]
+       ORDER BY r.requested_at ASC, r.id ASC
+       LIMIT $2 OFFSET $3`,
+      [groupId, MEMBERSHIP_REQUEST_PAGE_SIZE + 1, offset]
     );
     await client.query("COMMIT");
 
-    return result.rows.map((row) => ({
+    const hasMore = result.rows.length > MEMBERSHIP_REQUEST_PAGE_SIZE;
+    const requests = result.rows.slice(0, MEMBERSHIP_REQUEST_PAGE_SIZE).map((row) => ({
       id: row.id,
       eitaaUserId: row.eitaa_user_id,
       firstName: row.first_name,
       username: row.username,
       requestedAt: row.requested_at
     }));
+    return {
+      requests,
+      nextOffset: hasMore ? offset + MEMBERSHIP_REQUEST_PAGE_SIZE : null
+    };
   } catch (error) {
     await rollbackQuietly(client);
     throw error;

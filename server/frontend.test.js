@@ -115,6 +115,14 @@ test("account deletion UI requires explicit confirmation and calls the authentic
 });
 
 
+test("membership request list exposes a hidden load-more control and requests offset pages", () => {
+  assert.match(html, /id="load-more-requests-button"[^>]*hidden/);
+  assert.ok(app.includes('"/api/v1/groups/" + encodeURIComponent(groupId) + "/requests?offset="'));
+  assert.ok(app.includes("loadMoreRequestsButton.addEventListener"));
+  assert.ok(app.includes("membershipRequestsNextOffset = result.nextOffset"));
+  assert.ok(app.includes("pendingRequestList.childElementCount"));
+});
+
 test("removed and banned member lists expose pagination controls and request bounded pages", () => {
   for (const id of ["load-more-banned-members-button", "load-more-removed-members-button"]) {
     assert.ok(html.includes('id="' + id + '"'), "missing pagination control: " + id);

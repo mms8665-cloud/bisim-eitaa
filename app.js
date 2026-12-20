@@ -49,6 +49,7 @@
   const loadRequestsButton = document.getElementById("load-requests-button");
   const requestListMessage = document.getElementById("request-list-message");
   const pendingRequestList = document.getElementById("pending-request-list");
+  const loadMoreRequestsButton = document.getElementById("load-more-requests-button");
   const unbanMemberForm = document.getElementById("unban-member-form");
   const unbanMemberIdInput = document.getElementById("unban-member-id");
   const loadBannedMembersButton = document.getElementById("load-banned-members-button");
@@ -71,6 +72,8 @@
   let groupCreated = false;
   let removedMembersNextOffset = null;
   let bannedMembersNextOffset = null;
+  let membershipRequestsNextOffset = null;
+  let membershipRequestsGroupId = "";
   let removedMembersGroupId = "";
   let bannedMembersGroupId = "";
 
@@ -127,6 +130,9 @@
     publicGroupResults.replaceChildren();
     setMessage(publicGroupSearchMessage, "برای جست‌وجو، اتصال سرور لازم است.");
     pendingRequestList.replaceChildren();
+    membershipRequestsNextOffset = null;
+    membershipRequestsGroupId = "";
+    loadMoreRequestsButton.hidden = true;
     bannedMemberList.replaceChildren();
     removedMemberList.replaceChildren();
     bannedMembersNextOffset = null;
@@ -910,7 +916,7 @@
     pendingRequestList.append(item);
   }
 
-  async function loadPendingRequests() {
+  async function loadPendingRequests(loadMore = false) {
     if (!sessionToken) return;
 
     const groupId = managedGroupIdInput.value.trim();
@@ -918,37 +924,54 @@
       setMessage(requestListMessage, "ابتدا شناسه گروه را وارد کنید.");
       return;
     }
+    if (loadMore && (membershipRequestsGroupId !== groupId ||
+        membershipRequestsNextOffset === null)) return;
 
-    loadRequestsButton.disabled = true;
-    setMessage(requestListMessage, "در حال دریافت درخواست‌ها…");
-    pendingRequestList.replaceChildren();
+    const offset = loadMore ? membershipRequestsNextOffset : 0;
+    const button = loadMore ? loadMoreRequestsButton : loadRequestsButton;
+    button.disabled = true;
+    setMessage(requestListMessage, loadMore ? "در حال دریافت درخواست‌های بیشتر…" : "در حال دریافت درخواست‌ها…");
+    if (!loadMore) {
+      pendingRequestList.replaceChildren();
+      membershipRequestsNextOffset = null;
+      membershipRequestsGroupId = groupId;
+      loadMoreRequestsButton.hidden = true;
+    }
 
     try {
       const { response, result } = await apiRequest(
-        "/api/v1/groups/" + encodeURIComponent(groupId) + "/requests",
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/requests?offset=" + offset,
         { method: "GET" }
       );
       if (!response.ok || !result.ok) {
         const messages = {
           request_permission_denied: "فقط مدیر اصلی یا معاون فعال می‌تواند درخواست‌ها را مشاهده کند.",
           group_not_found: "گروهی با این شناسه پیدا نشد.",
-          group_not_active: "گروه در حال حاضر فعال نیست."
+          group_not_active: "گروه در حال حاضر فعال نیست.",
+          invalid_membership_request_pagination: "صفحه درخواست‌ها معتبر نیست؛ دوباره فهرست را بارگذاری کنید."
         };
         setMessage(requestListMessage, messages[result.error] || "دریافت درخواست‌ها انجام نشد.");
+        if (!loadMore) membershipRequestsGroupId = "";
         return;
       }
 
-      if (!Array.isArray(result.requests) || result.requests.length === 0) {
-        setMessage(requestListMessage, "درخواست در انتظار بررسی وجود ندارد.");
+      if (!Array.isArray(result.requests)) {
+        setMessage(requestListMessage, "پاسخ سرور برای فهرست درخواست‌ها معتبر نیست.");
         return;
       }
 
-      setMessage(requestListMessage, result.requests.length + " درخواست در انتظار بررسی است.");
       result.requests.forEach(addRequestItem);
+      membershipRequestsNextOffset = result.nextOffset;
+      membershipRequestsGroupId = groupId;
+      loadMoreRequestsButton.hidden = result.nextOffset === null;
+      const loadedCount = pendingRequestList.childElementCount;
+      setMessage(requestListMessage, loadedCount === 0
+        ? "درخواست در انتظار بررسی وجود ندارد."
+        : loadedCount + " درخواست بارگذاری شده است.");
     } catch {
       setMessage(requestListMessage, "ارتباط با سرور برقرار نشد.");
     } finally {
-      loadRequestsButton.disabled = false;
+      button.disabled = false;
     }
   }
 

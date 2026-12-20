@@ -263,11 +263,13 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     const ownerRequests = await listPendingMembershipRequests(pool, {
       groupId, authenticatedUser: { id: ownerId }
     });
-    assert.deepEqual(ownerRequests.map(request => request.id), [pendingRequest.rows[0].id]);
+    assert.deepEqual(ownerRequests.requests.map(request => request.id), [pendingRequest.rows[0].id]);
+    assert.equal(ownerRequests.nextOffset, null);
     const deputyRequests = await listPendingMembershipRequests(pool, {
       groupId, authenticatedUser: { id: secondDeputyId }
     });
-    assert.deepEqual(deputyRequests.map(request => request.id), [pendingRequest.rows[0].id]);
+    assert.deepEqual(deputyRequests.requests.map(request => request.id), [pendingRequest.rows[0].id]);
+    assert.equal(deputyRequests.nextOffset, null);
     await assert.rejects(
       listPendingMembershipRequests(pool, {
         groupId, authenticatedUser: { id: ordinaryId }

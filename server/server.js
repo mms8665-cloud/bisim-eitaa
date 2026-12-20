@@ -356,11 +356,16 @@ const server = http.createServer(async (request, response) => {
 
     try {
       if (request.method === "GET") {
-        const requests = await listPendingMembershipRequests(databasePool, {
+        const offset = getMemberListOffset(request);
+        if (offset === null) {
+          return sendJson(response, 400, { ok: false, error: "invalid_membership_request_pagination" });
+        }
+        const result = await listPendingMembershipRequests(databasePool, {
           groupId: membershipRequestsMatch[1],
-          authenticatedUser: user
+          authenticatedUser: user,
+          offset
         });
-        return sendJson(response, 200, { ok: true, requests });
+        return sendJson(response, 200, { ok: true, ...result });
       }
 
       const result = await createMembershipRequest(databasePool, {
