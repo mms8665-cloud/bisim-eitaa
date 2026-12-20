@@ -96,3 +96,20 @@ test("frontend avoids dynamic code execution and runtime script injection", () =
   assert.doesNotMatch(app, /document\.createElement\s*\(\s*["']script["']\s*\)/i);
   assert.doesNotMatch(app, /\b(?:WebSocket|EventSource|Worker|SharedWorker)\s*\(/);
 });
+
+
+test("account deletion UI requires explicit confirmation and calls the authenticated deletion endpoint", () => {
+  for (const id of [
+    "delete-account-title", "confirm-account-deletion",
+    "delete-account-button", "delete-account-message"
+  ]) {
+    assert.ok(html.includes('id="' + id + '"'), "missing account deletion UI element: " + id);
+  }
+  assert.match(html, /id="delete-account-button"[^>]*disabled/);
+  assert.match(html, /id="confirm-account-deletion"[^>]*type="checkbox"/);
+  assert.match(app, /apiRequest\("\/api\/v1\/me\/delete"/);
+  assert.match(app, /JSON\.stringify\(\{ confirm: true \}\)/);
+  assert.match(app, /confirmAccountDeletion\.checked/);
+  assert.match(app, /sessionToken = ""/);
+  assert.match(css, /\.danger-button/);
+});
