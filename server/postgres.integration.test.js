@@ -182,7 +182,6 @@ test("PostgreSQL integration: account-bound, hashed, single-use invitations", { 
     );
     assert.ok(used.rows[0].used_at);
   } finally {
-    if (replacementGroupId) await pool.query("DELETE FROM groups WHERE id = $1", [replacementGroupId]).catch(() => {});
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
@@ -467,6 +466,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       "member_demote_deputy", "member_promote_deputy"
     ]);
   } finally {
+    if (replacementGroupId) await pool.query("DELETE FROM groups WHERE id = $1", [replacementGroupId]).catch(() => {});
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
