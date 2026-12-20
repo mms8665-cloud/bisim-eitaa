@@ -114,7 +114,7 @@ test("group lookup uses the verified account ID and maps the database row", asyn
   });
 
   assert.equal(calls.length, 1);
-  assert.match(calls[0].sql, /WHERE owner_id = \\$1 AND status <> 'deleted'/);
+  assert.ok(calls[0].sql.includes("WHERE owner_id = $1 AND status <> 'deleted'"));
   assert.deepEqual(calls[0].values, ["eitaa-123"]);
   assert.deepEqual(group, {
     id: "group-1",
