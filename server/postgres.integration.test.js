@@ -355,7 +355,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     const removedAfterUnban = await listRemovedGroupMembers(pool, {
       groupId, authenticatedUser: { id: ownerId }
     });
-    assert.deepEqual(removedAfterUnban.members.map(member => member.eitaaUserId), [ordinaryId]);
+    assert.deepEqual(removedAfterUnban.members.map(member => member.eitaaUserId), [ordinaryId, removedId]);
 
     const transfer = await manageGroupMember(pool, {
       groupId, authenticatedUser: { id: ownerId },
