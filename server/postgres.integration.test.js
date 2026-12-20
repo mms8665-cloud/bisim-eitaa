@@ -337,6 +337,26 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       groupId, authenticatedUser: { id: ordinaryId }
     }), null);
 
+    const unbanned = await manageGroupMember(pool, {
+      groupId, authenticatedUser: { id: ownerId },
+      targetEitaaUserId: ordinaryId, action: "unban"
+    });
+    assert.equal(unbanned.completed, true);
+
+    const afterUnban = await pool.query(
+      "SELECT role, status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, ordinaryId]
+    );
+    assert.deepEqual(afterUnban.rows[0], { role: "member", status: "removed" });
+    const bannedAfterUnban = await listBannedGroupMembers(pool, {
+      groupId, authenticatedUser: { id: ownerId }
+    });
+    assert.deepEqual(bannedAfterUnban.members, []);
+    const removedAfterUnban = await listRemovedGroupMembers(pool, {
+      groupId, authenticatedUser: { id: ownerId }
+    });
+    assert.deepEqual(removedAfterUnban.members.map(member => member.eitaaUserId), [ordinaryId]);
+
     const transfer = await manageGroupMember(pool, {
       groupId, authenticatedUser: { id: ownerId },
       targetEitaaUserId: deputyId, action: "transfer_owner"
@@ -366,7 +386,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     );
     assert.deepEqual(events.rows.map(row => row.event_type), [
       "member_promote_deputy", "member_promote_deputy", "member_demote_deputy",
-      "member_ban", "member_transfer_owner"
+      "member_ban", "member_unban", "member_transfer_owner"
     ]);
   } finally {
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
