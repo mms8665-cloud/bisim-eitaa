@@ -781,6 +781,30 @@ test("PostgreSQL integration: account deletion removes owned groups and anonymiz
       { group_id: survivingGroupId, actor_eitaa_user_id: otherId, event_type: "account_deletion_request_event", details: {} },
       { group_id: survivingGroupId, actor_eitaa_user_id: null, event_type: "account_deletion_surviving_event", details: {} }
     ]);
+
+    // A later verified Eitaa sign-in creates a fresh account with no deleted data restored.
+    const reRegisteredSession = await createSessionInDatabase(pool, {
+      id: accountId, firstName: "Re-registered User", username: "new_account"
+    });
+    assert.equal(reRegisteredSession.isNewUser, true);
+    const reRegisteredUser = await pool.query(
+      "SELECT first_name, username FROM users WHERE eitaa_user_id = $1",
+      [accountId]
+    );
+    assert.deepEqual(reRegisteredUser.rows, [{
+      first_name: "Re-registered User", username: "new_account"
+    }]);
+    assert.equal(await findSessionUser(pool, reRegisteredSession.token) !== null, true);
+    const restoredGroups = await pool.query(
+      "SELECT 1 FROM groups WHERE owner_id = $1 OR created_by = $1",
+      [accountId]
+    );
+    assert.equal(restoredGroups.rowCount, 0);
+    const restoredMemberships = await pool.query(
+      "SELECT 1 FROM group_memberships WHERE eitaa_user_id = $1",
+      [accountId]
+    );
+    assert.equal(restoredMemberships.rowCount, 0);
   } finally {
     await pool.query("DELETE FROM groups WHERE id = ANY($1::uuid[])", [[ownedGroupId, survivingGroupId]]).catch(() => {});
     await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[accountId, otherId]]).catch(() => {});
