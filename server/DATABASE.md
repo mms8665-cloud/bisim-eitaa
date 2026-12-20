@@ -62,7 +62,7 @@ Never accept an Eitaa user ID from an untrusted client as proof of identity. Res
 
 ## Verification status
 
-GitHub Actions runs syntax checks and the backend test suite on Node.js 20 and 22. The PostgreSQL-backed CI job applies the real migrations and runs integration tests against a temporary PostgreSQL service.
+GitHub Actions runs syntax checks and the backend test suite on Node.js 24 and 26. The PostgreSQL-backed CI job applies the real migrations and runs integration tests against a temporary PostgreSQL service.
 
 The PostgreSQL integration coverage includes:
 - persistent sessions, token hashing, expiry and revocation;
