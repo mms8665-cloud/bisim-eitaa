@@ -1,11 +1,12 @@
 # Database design
 
-The PostgreSQL schema is created by four ordered migrations:
+The PostgreSQL schema is created by five ordered migrations:
 
 1. `migrations/001_initial_schema.sql`: users, groups, memberships, invitations and audit log.
 2. `migrations/002_user_sessions.sql`: persistent login sessions.
 3. `migrations/003_membership_requests.sql`: approval-based membership requests.
 4. `migrations/004_one_non_deleted_group_per_owner.sql`: one non-deleted group per current owner.
+5. `migrations/005_account_deletion.sql`: nullable historical creator/decision references and `ON DELETE SET NULL` relationships required for account deletion.
 
 ## Scope
 
@@ -54,6 +55,7 @@ The service enforces membership, role, and invitation rules inside database tran
 5. Invite acceptance atomically verifies the authenticated Eitaa account matches `invited_eitaa_user_id`, the invite is unexpired and unused, then marks it used and creates membership.
 6. A banned account cannot be re-added through invite or approval flows.
 7. Pending membership requests are protected by a partial unique index; approval checks capacity and updates membership and request state transactionally.
+8. Account deletion locks the account row and removes owned groups, account memberships/invitations/requests, and the account in one transaction. Historical audit rows in surviving groups are retained with the deleted account references anonymized.
 
 Never accept an Eitaa user ID from an untrusted client as proof of identity. Resolve it from a verified server-side session. Never store raw invitation tokens or Eitaa launch data in logs.
 
@@ -66,6 +68,7 @@ The PostgreSQL integration coverage includes:
 - account-bound, hashed, single-use invitations;
 - membership, owner/deputy permissions, bans and ownership transfer;
 - membership request and group administration flows;
+- account deletion, owned-group cascade, surviving-group reference anonymization, and HTTP confirmation/session invalidation;
 - expired-session and invitation retention cleanup, while checking that audit events are retained.
 
 These are CI integration tests against temporary infrastructure. They do not prove production deployment readiness, provider networking, backup/restore, or operational monitoring.
