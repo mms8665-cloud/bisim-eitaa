@@ -188,6 +188,76 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       assert.equal(rosterBody.roster.members[0].role, "owner");
     });
 
+    await t.test("member removal endpoint requires a session and removes an active member", async () => {
+      const memberId = createTestEitaaUserId();
+      const member = { id: memberId, first_name: "HTTP Removal Target" };
+      let memberToken;
+
+      try {
+        const login = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ initData: createSignedInitData(member) })
+        });
+        assert.equal(login.status, 200);
+        memberToken = (await login.json()).session.token;
+
+        await pool.query(
+          "INSERT INTO group_memberships (group_id, eitaa_user_id, role, status) VALUES ($1, $2, 'member', 'active')",
+          [groupId, memberId]
+        );
+
+        const endpoint = `${baseUrl}/api/v1/groups/${groupId}/members/${encodeURIComponent(memberId)}/action`;
+        const missingAuth = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "remove" })
+        });
+        assert.equal(missingAuth.status, 401);
+        assert.deepEqual(await missingAuth.json(), {
+          ok: false,
+          error: "session_required"
+        });
+
+        const removed = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionToken}`
+          },
+          body: JSON.stringify({ action: "remove" })
+        });
+        assert.equal(removed.status, 200);
+        const removedBody = await removed.json();
+        assert.equal(removedBody.ok, true);
+        assert.deepEqual(removedBody.result, {
+          groupId,
+          targetEitaaUserId: memberId,
+          action: "remove",
+          completed: true
+        });
+
+        const roster = await fetch(`${baseUrl}/api/v1/groups/${groupId}/members`, {
+          headers: { Authorization: `Bearer ${sessionToken}` }
+        });
+        assert.equal(roster.status, 200);
+        const rosterBody = await roster.json();
+        assert.equal(rosterBody.roster.activeMembers, 1);
+        assert.equal(rosterBody.roster.members.some(item => item.eitaaUserId === memberId), false);
+
+        const removedRoster = await fetch(`${baseUrl}/api/v1/groups/${groupId}/removed-members`, {
+          headers: { Authorization: `Bearer ${sessionToken}` }
+        });
+        assert.equal(removedRoster.status, 200);
+        const removedRosterBody = await removedRoster.json();
+        assert.ok(removedRosterBody.members.some(item => item.eitaaUserId === memberId));
+      } finally {
+        await pool.query("DELETE FROM group_memberships WHERE eitaa_user_id = $1", [memberId]);
+        await pool.query("DELETE FROM user_sessions WHERE eitaa_user_id = $1", [memberId]);
+        await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [memberId]);
+      }
+    });
+
     await t.test("membership requests enforce HTTP authentication, permissions, and approval", async () => {
       const applicantId = createTestEitaaUserId();
       const applicant = {
