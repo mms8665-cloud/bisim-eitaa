@@ -29,7 +29,7 @@
 ## معماری
 
 - Frontend: HTML، CSS و JavaScript؛ میزبانی‌شده روی GitHub Pages
-- Backend: Node.js 20 یا جدیدتر
+- Backend: Node.js 24 یا جدیدتر
 - Database: PostgreSQL 14 یا جدیدتر
 - Container: Docker
 
@@ -64,4 +64,4 @@ npm test
 
 ## آزمون خودکار
 
-GitHub Actions بررسی نحوی و تست‌های Backend را روی Node.js 20 و 22 اجرا می‌کند و برای تست‌های یکپارچه از PostgreSQL موقت استفاده می‌کند. این پایگاه داده فقط برای CI است و داده‌ای برای استفاده عمومی نگهداری نمی‌کند.
+GitHub Actions بررسی نحوی و تست‌های Backend را روی Node.js 24 و 26 اجرا می‌کند و برای تست‌های یکپارچه از PostgreSQL موقت استفاده می‌کند. این پایگاه داده فقط برای CI است و داده‌ای برای استفاده عمومی نگهداری نمی‌کند.
