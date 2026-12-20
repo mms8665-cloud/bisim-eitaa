@@ -50,6 +50,14 @@ export async function deleteAccountAndOwnedGroups(pool, authenticatedUser) {
       [userId]
     );
     await client.query(
+      `UPDATE group_audit_log
+       SET details = CASE WHEN jsonb_typeof(details) = 'object'
+                          THEN details - 'targetEitaaUserId'
+                          ELSE details END
+       WHERE details->>'targetEitaaUserId' = $1`,
+      [userId]
+    );
+    await client.query(
       "UPDATE group_audit_log SET actor_eitaa_user_id = NULL WHERE actor_eitaa_user_id = $1",
       [userId]
     );
