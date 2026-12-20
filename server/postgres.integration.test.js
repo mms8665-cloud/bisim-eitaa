@@ -5,6 +5,7 @@ import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
 import { leaveGroup, listRemovedGroupMembers, listBannedGroupMembers, MemberManagementError } from "./member-management-repository.js";
 import { listActiveGroupMembers } from "./group-members-repository.js";
+import { createGroupInDatabase, findGroupOwnedByUser } from "./groups-repository.js";
 import { listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 import { createGroupInvite, acceptGroupInvite, GroupInviteError } from "./invites-repository.js";
 import { createSessionInDatabase, findSessionUser, hashSessionToken, revokeSession } from "./sessions-repository.js";
@@ -87,6 +88,7 @@ test("PostgreSQL integration: migrations and leaving a group", { skip: !enabled 
     );
     assert.ok(audit.rows.some((row) => row.event_type === "member_left"));
   } finally {
+    if (replacementGroupId) await pool.query("DELETE FROM groups WHERE id = $1", [replacementGroupId]).catch(() => {});
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
@@ -204,6 +206,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
   const ordinaryId = `it-ordinary-${randomUUID()}`;
   const removedId = `it-removed-${randomUUID()}`;
   const requesterId = `it-requester-${randomUUID()}`;
+  let replacementGroupId = null;
 
   try {
     await runMigrations(pool);
@@ -396,6 +399,30 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       old_owner_role: "deputy",
       new_owner_role: "owner"
     });
+
+    assert.equal(await findGroupOwnedByUser(pool, { id: ownerId }), null);
+    const currentOwnerGroup = await findGroupOwnedByUser(pool, { id: deputyId });
+    assert.equal(currentOwnerGroup.id, groupId);
+    await assert.rejects(
+      createGroupInDatabase(pool, {
+        authenticatedUser: { id: deputyId, firstName: "New Owner" },
+        name: "Blocked second free group",
+        category: "factory",
+        visibility: "private"
+      }),
+      error => error.code === "group_creation_limit_reached"
+    );
+
+    const replacementGroup = await createGroupInDatabase(pool, {
+      authenticatedUser: { id: ownerId, firstName: "Former Owner" },
+      name: "Former owner new group",
+      category: "factory",
+      visibility: "private"
+    });
+    replacementGroupId = replacementGroup.id;
+    assert.equal(replacementGroup.createdBy, ownerId);
+    assert.equal(replacementGroup.ownerId, ownerId);
+    assert.equal((await findGroupOwnedByUser(pool, { id: ownerId })).id, replacementGroupId);
 
     await assert.rejects(
       manageGroupMember(pool, {
