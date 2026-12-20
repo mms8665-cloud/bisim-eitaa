@@ -644,3 +644,127 @@ test("PostgreSQL integration: owner removal invalidates invitations and pending 
     await pool.end();
   }
 });
+
+
+test("PostgreSQL integration: account deletion removes owned groups and anonymizes surviving history", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({
+    databaseUrl: process.env.DATABASE_URL,
+    sslMode: process.env.DATABASE_SSL || "disable"
+  });
+  assert.ok(pool, "PostgreSQL pool should be configured");
+  const accountId = `it-delete-account-${randomUUID()}`;
+  const otherId = `it-delete-other-${randomUUID()}`;
+  const ownedGroupId = randomUUID();
+  const survivingGroupId = randomUUID();
+  const targetInviteId = randomUUID();
+  const createdInviteId = randomUUID();
+  const pendingRequestId = randomUUID();
+  const decidedRequestId = randomUUID();
+  const ownedAuditDetails = { source: "account-deletion-test" };
+  let sessionToken;
+
+  try {
+    await runMigrations(pool);
+    const session = await createSessionInDatabase(pool, {
+      id: accountId, firstName: "Account To Delete", username: "delete_test"
+    });
+    sessionToken = session.token;
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Surviving Owner')",
+      [otherId]
+    );
+
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id, status)
+       VALUES ($1, 'Owned deletion group', 'factory', 'private', $2, $2, 'suspended'),
+              ($3, 'Surviving group', 'factory', 'private', $2, $4, 'active')`,
+      [ownedGroupId, accountId, survivingGroupId, otherId]
+    );
+    await pool.query(
+      `INSERT INTO group_memberships (group_id, eitaa_user_id, role, status)
+       VALUES ($1, $2, 'owner', 'active'), ($3, $4, 'owner', 'active'),
+              ($3, $2, 'member', 'active')`,
+      [ownedGroupId, accountId, survivingGroupId, otherId]
+    );
+
+    await pool.query(
+      `INSERT INTO group_invites
+       (id, group_id, token_hash, invited_eitaa_user_id, created_by, expires_at)
+       VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '1 day'),
+              ($6, $2, $7, $5, $4, NOW() + INTERVAL '1 day')`,
+      [
+        targetInviteId, survivingGroupId, createHash("sha256").update(randomBytes(32)).digest("hex"),
+        accountId, otherId, createdInviteId,
+        createHash("sha256").update(randomBytes(32)).digest("hex")
+      ]
+    );
+
+    await pool.query(
+      `INSERT INTO group_membership_requests
+       (id, group_id, eitaa_user_id, status, decided_at, decided_by)
+       VALUES ($1, $2, $3, 'pending', NULL, NULL),
+              ($4, $2, $5, 'approved', NOW(), $3)`,
+      [pendingRequestId, survivingGroupId, accountId, decidedRequestId, otherId]
+    );
+    await pool.query(
+      `INSERT INTO group_audit_log (group_id, actor_eitaa_user_id, event_type, details)
+       VALUES ($1, $2, 'owned_group_event', $3::jsonb),
+              ($4, $2, 'surviving_group_event', '{}'::jsonb)`,
+      [ownedGroupId, accountId, JSON.stringify(ownedAuditDetails), survivingGroupId]
+    );
+
+    const { deleteAccountAndOwnedGroups } = await import("./account-deletion-repository.js");
+    assert.deepEqual(
+      await deleteAccountAndOwnedGroups(pool, { id: accountId }),
+      { deleted: true }
+    );
+
+    const user = await pool.query("SELECT 1 FROM users WHERE eitaa_user_id = $1", [accountId]);
+    assert.equal(user.rowCount, 0);
+    const sessions = await pool.query("SELECT 1 FROM user_sessions WHERE eitaa_user_id = $1", [accountId]);
+    assert.equal(sessions.rowCount, 0);
+    const ownedGroup = await pool.query("SELECT 1 FROM groups WHERE id = $1", [ownedGroupId]);
+    assert.equal(ownedGroup.rowCount, 0);
+
+    const survivingGroup = await pool.query(
+      "SELECT owner_id, created_by FROM groups WHERE id = $1",
+      [survivingGroupId]
+    );
+    assert.deepEqual(survivingGroup.rows[0], { owner_id: otherId, created_by: null });
+
+    const memberships = await pool.query(
+      "SELECT eitaa_user_id FROM group_memberships WHERE group_id = $1",
+      [survivingGroupId]
+    );
+    assert.deepEqual(memberships.rows.map(row => row.eitaa_user_id), [otherId]);
+
+    const invites = await pool.query(
+      "SELECT id, invited_eitaa_user_id, created_by FROM group_invites WHERE group_id = $1 ORDER BY id",
+      [survivingGroupId]
+    );
+    assert.equal(invites.rowCount, 1);
+    assert.deepEqual(invites.rows[0], {
+      id: createdInviteId, invited_eitaa_user_id: otherId, created_by: null
+    });
+
+    const requests = await pool.query(
+      "SELECT id, eitaa_user_id, decided_by FROM group_membership_requests WHERE group_id = $1",
+      [survivingGroupId]
+    );
+    assert.deepEqual(requests.rows, [{
+      id: decidedRequestId, eitaa_user_id: otherId, decided_by: null
+    }]);
+
+    const audit = await pool.query(
+      "SELECT group_id, actor_eitaa_user_id, event_type FROM group_audit_log WHERE event_type IN ('owned_group_event', 'surviving_group_event') ORDER BY event_type"
+    );
+    assert.deepEqual(audit.rows, [
+      { group_id: null, actor_eitaa_user_id: null, event_type: "owned_group_event" },
+      { group_id: survivingGroupId, actor_eitaa_user_id: null, event_type: "surviving_group_event" }
+    ]);
+  } finally {
+    await pool.query("DELETE FROM groups WHERE id = ANY($1::uuid[])", [[ownedGroupId, survivingGroupId]]).catch(() => {});
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[accountId, otherId]]).catch(() => {});
+    await pool.end();
+  }
+});
