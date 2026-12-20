@@ -1,6 +1,11 @@
 # Database design
 
-The first schema migration is `migrations/001_initial_schema.sql` and targets PostgreSQL. The second migration, `migrations/002_user_sessions.sql`, adds persistent login sessions. The third migration, `migrations/003_membership_requests.sql`, adds approval-based membership requests.
+The PostgreSQL schema is created by four ordered migrations:
+
+1. `migrations/001_initial_schema.sql`: users, groups, memberships, invitations and audit log.
+2. `migrations/002_user_sessions.sql`: persistent login sessions.
+3. `migrations/003_membership_requests.sql`: approval-based membership requests.
+4. `migrations/004_one_non_deleted_group_per_owner.sql`: one non-deleted group per current owner.
 
 ## Scope
 
@@ -15,7 +20,9 @@ The session migration defines `user_sessions`. It stores a SHA-256 hash of each 
 
 The membership-request migration defines `group_membership_requests`, including pending/approved/rejected states and a partial unique index preventing duplicate pending requests for the same account and group.
 
-The unique constraint on `groups.created_by` preserves the initial rule that one Eitaa account may create only one group, including after that group is soft-deleted. A deleted group can later be purged according to a retention policy, but its creator record must be retained if this one-group-ever rule is still required.
+Migration 004 removes the original uniqueness constraint on `groups.created_by` and creates a partial unique index on `groups.owner_id` for rows whose status is not `deleted`. This implements the current policy: each account can own at most one non-deleted group. A suspended group still occupies the owner's allowance; a deleted group does not. A successful ownership transfer releases the former owner's allowance and assigns the allowance to the new owner. The `created_by` value remains as historical creator information and is not the current ownership limit.
+
+**Existing-database caution:** if a database already contains multiple non-deleted groups with the same `owner_id`, migration 004 will fail when it attempts to create the unique index. Inspect and resolve those records deliberately before applying the migration; the migration does not delete or merge groups automatically.
 
 ## Migration runner
 
@@ -42,8 +49,8 @@ No production database URL or credentials belong in Git. Configure `DATABASE_URL
 The service enforces membership, role, and invitation rules inside database transactions, using group-row locks where serialization is required:
 1. Active membership capacity is checked transactionally; the service must authorize any future paid-tier increase.
 2. Deputy count and role transitions are checked by member-management operations.
-3. Ownership transfer updates the group owner and membership roles together.
-4. The group creator remains recorded separately from the current owner so ownership transfer does not free the creator's one-group allowance.
+3. Ownership transfer updates the group owner and membership roles together; the database index enforces the one-non-deleted-group-per-owner rule.
+4. `created_by` remains as historical creator information; the current allowance is based on `owner_id` and group status, not the original creator.
 5. Invite acceptance atomically verifies the authenticated Eitaa account matches `invited_eitaa_user_id`, the invite is unexpired and unused, then marks it used and creates membership.
 6. A banned account cannot be re-added through invite or approval flows.
 7. Pending membership requests are protected by a partial unique index; approval checks capacity and updates membership and request state transactionally.
