@@ -86,6 +86,18 @@
       </div>
       <p id="logout-message" class="message" aria-live="polite"></p>
 
+      <section class="danger-zone" aria-labelledby="delete-account-title">
+        <h3 id="delete-account-title">حذف دائمی حساب</h3>
+        <p>با حذف حساب، گروه‌هایی که مالک آن‌ها هستید (حتی گروه تعلیق‌شده)، عضویت‌ها و دعوت‌های مرتبط با حساب حذف می‌شوند. در گروه‌های دیگر، سوابق مدیریتی لازم باقی می‌مانند اما شناسه حساب شما از آن‌ها برداشته می‌شود.</p>
+        <p><strong>این کار برگشت‌پذیر نیست.</strong> برای ادامه، تأیید زیر را فعال کنید.</p>
+        <label class="confirmation-label" for="confirm-account-deletion">
+          <input id="confirm-account-deletion" type="checkbox">
+          حذف دائمی حساب و گروه‌های تحت مالکیت آن را تأیید می‌کنم.
+        </label>
+        <button id="delete-account-button" class="danger-button" type="button" disabled>حذف دائمی حساب من</button>
+        <p id="delete-account-message" class="message" aria-live="polite"></p>
+      </section>
+
       <form id="invite-accept-form">
         <label for="invite-token">کد دعوت اختصاصی</label>
         <input id="invite-token" class="code-input" type="text" maxlength="43" minlength="43" pattern="[A-Za-z0-9_-]{43}" autocomplete="off" placeholder="کد ۴۳ نویسه‌ای دعوت" required>
