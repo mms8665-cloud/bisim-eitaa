@@ -16,6 +16,9 @@
   const accountTools = document.getElementById("account-tools");
   const currentAccountId = document.getElementById("current-account-id");
   const logoutMessage = document.getElementById("logout-message");
+  const confirmAccountDeletion = document.getElementById("confirm-account-deletion");
+  const deleteAccountButton = document.getElementById("delete-account-button");
+  const deleteAccountMessage = document.getElementById("delete-account-message");
   const inviteAcceptForm = document.getElementById("invite-accept-form");
   const inviteTokenInput = document.getElementById("invite-token");
   const inviteAcceptButton = document.getElementById("accept-invite-button");
@@ -93,6 +96,8 @@
     currentGroup = null;
     groupCreated = false;
     currentAccountId.textContent = "";
+    confirmAccountDeletion.checked = false;
+    deleteAccountButton.disabled = true;
 
     existingGroup.hidden = true;
     existingGroupName.textContent = "";
@@ -120,7 +125,7 @@
     removedMemberList.replaceChildren();
 
     [
-      formMessage, logoutMessage, inviteAcceptMessage, membershipRequestMessage,
+      formMessage, logoutMessage, deleteAccountMessage, inviteAcceptMessage, membershipRequestMessage,
       groupMemberMessage, createInviteMessage, bannedMemberListMessage,
       removedMemberListMessage, requestListMessage
     ].forEach(element => setMessage(element, ""));
@@ -973,6 +978,37 @@
     }
   }
 
+  async function deleteAccount() {
+    if (!sessionToken || !confirmAccountDeletion.checked) return;
+    deleteAccountButton.disabled = true;
+    setMessage(deleteAccountMessage, "در حال حذف حساب و گروه‌های متعلق به آن…");
+    try {
+      const { response, result } = await apiRequest("/api/v1/me/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true })
+      });
+      if (!response.ok || result.accountDeleted !== true) {
+        const message = response.status === 404
+          ? "حساب در سرور پیدا نشد؛ ممکن است قبلاً حذف شده باشد."
+          : response.status === 503
+            ? "حذف حساب فعلاً انجام نشد؛ سرور یا پایگاه داده در دسترس نیست."
+            : "حذف حساب انجام نشد. دوباره وضعیت اتصال را بررسی کنید.";
+        setMessage(deleteAccountMessage, message);
+        return;
+      }
+
+      sessionToken = "";
+      clearAuthenticatedData();
+      enableGroupForm(false);
+      show("حساب شما حذف شد", "حساب و گروه‌های تحت مالکیت آن حذف شدند. برای استفاده دوباره باید از داخل ایتا وارد شوید.");
+    } catch {
+      setMessage(deleteAccountMessage, "ارتباط با سرور برقرار نشد؛ حذف حساب تأیید نشده است و نشست شما حفظ شده است.");
+    } finally {
+      deleteAccountButton.disabled = !sessionToken || !confirmAccountDeletion.checked;
+    }
+  }
+
   async function authenticate() {
     enableGroupForm(false);
     setAuthenticatedToolsVisible(false);
@@ -1049,6 +1085,10 @@
   }
 
   document.getElementById("logout-button").addEventListener("click", logout);
+  confirmAccountDeletion.addEventListener("change", () => {
+    deleteAccountButton.disabled = !sessionToken || !confirmAccountDeletion.checked;
+  });
+  deleteAccountButton.addEventListener("click", deleteAccount);
   form.addEventListener("submit", createGroup);
   publicGroupSearchForm.addEventListener("submit", searchPublicGroups);
   inviteAcceptForm.addEventListener("submit", acceptInvite);
