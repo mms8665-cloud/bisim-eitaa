@@ -11,6 +11,10 @@ const enabled = Boolean(process.env.DATABASE_URL);
 const serverDirectory = fileURLToPath(new URL("./", import.meta.url));
 const appToken = "test-only-eitaa-http-integration-token";
 
+function createTestEitaaUserId() {
+  return String(crypto.randomBytes(6).readUIntBE(0, 6) + 1);
+}
+
 function createSignedInitData(user) {
   const fields = new URLSearchParams({
     auth_date: String(Math.floor(Date.now() / 1000)),
@@ -44,7 +48,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
 }, async (t) => {
   const databaseUrl = process.env.DATABASE_URL;
   const pool = await createDatabasePool({ databaseUrl, sslMode: "disable" });
-  const userId = `it-http-${crypto.randomUUID()}`;
+  const userId = createTestEitaaUserId();
   const user = { id: userId, first_name: "HTTP Integration", username: "http_test" };
   let child;
   let groupId;
@@ -185,7 +189,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
     });
 
     await t.test("membership requests enforce HTTP authentication, permissions, and approval", async () => {
-      const applicantId = `it-http-applicant-${crypto.randomUUID()}`;
+      const applicantId = createTestEitaaUserId();
       const applicant = {
         id: applicantId,
         first_name: "HTTP Applicant",
@@ -320,8 +324,8 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
     });
 
     await t.test("private groups reject requests and full groups reject approval over HTTP", async () => {
-      const privateOwnerId = `it-http-private-owner-${crypto.randomUUID()}`;
-      const capacityApplicantId = `it-http-capacity-applicant-${crypto.randomUUID()}`;
+      const privateOwnerId = createTestEitaaUserId();
+      const capacityApplicantId = createTestEitaaUserId();
       let privateGroupId;
       let capacityLimitChanged = false;
       const privateOwner = {
@@ -429,8 +433,8 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
     });
 
     await t.test("invitation routes enforce account binding, single use, and permissions", async () => {
-      const inviteeId = `it-http-invitee-${crypto.randomUUID()}`;
-      const otherId = `it-http-other-${crypto.randomUUID()}`;
+      const inviteeId = createTestEitaaUserId();
+      const otherId = createTestEitaaUserId();
       let inviteToken;
       let raceInviteeId;
 
@@ -583,7 +587,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
           ok: false,
           error: "invite_already_used"
         });
-        raceInviteeId = `it-http-race-invitee-${crypto.randomUUID()}`;
+        raceInviteeId = createTestEitaaUserId();
         const raceCreated = await fetch(createEndpoint, {
           method: "POST",
           headers: {
