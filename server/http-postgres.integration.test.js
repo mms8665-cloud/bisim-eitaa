@@ -796,3 +796,128 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
     await pool.end();
   }
 });
+
+
+test("PostgreSQL HTTP integration: account deletion requires explicit confirmation and removes the session", {
+  skip: !enabled
+}, async () => {
+  const databaseUrl = process.env.DATABASE_URL;
+  const pool = await createDatabasePool({ databaseUrl, sslMode: "disable" });
+  const userId = createTestEitaaUserId();
+  const user = { id: userId, first_name: "HTTP Account Deletion", username: "http_delete_test" };
+  let child;
+  let groupId;
+  let sessionToken;
+  let baseUrl;
+
+  try {
+    await runMigrations(pool);
+    const port = await getFreePort();
+    baseUrl = `http://127.0.0.1:${port}`;
+    child = spawn(process.execPath, ["server.js"], {
+      cwd: serverDirectory,
+      env: {
+        ...process.env,
+        PORT: String(port),
+        EITAA_APP_TOKEN: appToken,
+        DATABASE_URL: databaseUrl,
+        DATABASE_SSL: "disable",
+        ALLOWED_ORIGINS: "https://mms8665-cloud.github.io"
+      },
+      stdio: "ignore"
+    });
+
+    let ready = false;
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      if (child.exitCode !== null) throw new Error("HTTP integration server exited before becoming ready");
+      try {
+        const response = await fetch(`${baseUrl}/health/ready`);
+        if (response.status === 200) { ready = true; break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true, "HTTP integration server should become database-ready");
+
+    const login = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initData: createSignedInitData(user) })
+    });
+    assert.equal(login.status, 200);
+    sessionToken = (await login.json()).session.token;
+
+    const createGroup = await fetch(`${baseUrl}/api/v1/groups`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`
+      },
+      body: JSON.stringify({
+        name: "Group removed with account",
+        category: "factory",
+        visibility: "private"
+      })
+    });
+    assert.equal(createGroup.status, 201);
+    groupId = (await createGroup.json()).group.id;
+
+    const endpoint = `${baseUrl}/api/v1/me/delete`;
+    const missingAuth = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true })
+    });
+    assert.equal(missingAuth.status, 401);
+
+    const noConfirmation = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`
+      },
+      body: JSON.stringify({ confirm: false })
+    });
+    assert.equal(noConfirmation.status, 400);
+    assert.deepEqual(await noConfirmation.json(), {
+      ok: false, error: "account_deletion_confirmation_required"
+    });
+
+    const extraFields = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`
+      },
+      body: JSON.stringify({ confirm: true, userId: "another-account" })
+    });
+    assert.equal(extraFields.status, 400);
+
+    const deleted = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`
+      },
+      body: JSON.stringify({ confirm: true })
+    });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual(await deleted.json(), {
+      ok: true, accountDeleted: true, ownedGroupsDeleted: true
+    });
+
+    const userRow = await pool.query("SELECT 1 FROM users WHERE eitaa_user_id = $1", [userId]);
+    assert.equal(userRow.rowCount, 0);
+    const groupRow = await pool.query("SELECT 1 FROM groups WHERE id = $1", [groupId]);
+    assert.equal(groupRow.rowCount, 0);
+
+    const reusedSession = await fetch(`${baseUrl}/api/v1/me`, {
+      headers: { Authorization: `Bearer ${sessionToken}` }
+    });
+    assert.equal(reusedSession.status, 401);
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGTERM");
+    if (groupId) await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [userId]).catch(() => {});
+    await pool.end();
+  }
+});
