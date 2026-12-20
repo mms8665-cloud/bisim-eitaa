@@ -25,7 +25,7 @@ function normalizeUser(user) {
  * Finds the single group originally created by this authenticated account.
  * The creator identity MUST come from a verified server-side session.
  */
-export async function findGroupCreatedByUser(pool, authenticatedUser) {
+export async function findGroupOwnedByUser(pool, authenticatedUser) {
   if (!pool || typeof pool.query !== "function") {
     throw new GroupPersistenceError("database_not_configured");
   }
@@ -35,7 +35,7 @@ export async function findGroupCreatedByUser(pool, authenticatedUser) {
     `SELECT id, name, category, visibility, created_by, owner_id,
             max_members, status, created_at
      FROM groups
-     WHERE created_by = $1
+     WHERE owner_id = $1 AND status <> 'deleted'
      LIMIT 1`,
     [user.id]
   );
@@ -172,7 +172,7 @@ export async function createGroupInDatabase(pool, input) {
     };
   } catch (error) {
     await rollbackQuietly(client);
-    if (error?.code === "23505" && error?.constraint === "groups_created_by_key") {
+    if (error?.code === "23505" && error?.constraint === "groups_one_non_deleted_group_per_owner_idx") {
       throw new GroupPersistenceError("group_creation_limit_reached");
     }
     throw error;
