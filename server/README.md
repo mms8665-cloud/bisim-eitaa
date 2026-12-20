@@ -4,7 +4,7 @@ Node.js HTTP API for Eitaa Mini App authentication, persistent sessions, groups,
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 24 or newer
 - PostgreSQL 14 or newer for database-backed features
 
 ## Run locally
@@ -36,7 +36,7 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 ### Groups and membership
 
 - `GET /api/v1/groups/discover?q=<text>`: lists at most 20 active public groups; optional name search is limited to 60 characters. Private and approval-only groups are excluded, and member identities are never returned.
-- `GET /api/v1/groups/mine`: returns the group created by the authenticated account, or `null`.
+- `GET /api/v1/groups/mine`: returns the non-deleted group currently owned by the authenticated account, or `null`. This follows current ownership after a transfer, not original creation.
 - `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Accepts only `name`, `category`, and `visibility`; the owner membership and group record are committed in one transaction.
 - `GET /api/v1/groups/:groupId/members`: returns the active roster to an authenticated active member.
 - `POST /api/v1/groups/:groupId/requests`: creates a membership request for approval/public groups. Private groups remain invite-only.
@@ -77,7 +77,7 @@ The Eitaa verifier uses the documented HMAC-SHA256 validation procedure. It reje
 
 ## Verification and remaining work
 
-GitHub Actions runs syntax checks and the backend test suite on Node.js 20 and 22. Its PostgreSQL service container applies the real migrations and runs the PostgreSQL integration test; this is temporary CI infrastructure, not a production database.
+GitHub Actions runs syntax checks and the backend test suite on Node.js 24 and 26. Its PostgreSQL service container applies the real migrations and runs the PostgreSQL integration test; this is temporary CI infrastructure, not a production database.
 
 Implemented backend areas include Eitaa launch-data validation, persistent sessions, group creation, member roster, invitations, join requests, member removal/ban controls, deputy assignment, ownership transfer, leaving, removed/banned member lists, and audit events.
 
