@@ -248,7 +248,7 @@ test("removed roster rejects ordinary members and returns an empty list for auth
   const result = await listRemovedGroupMembers(emptyPool, {
     groupId: GROUP_ID, authenticatedUser: { id: "owner" }
   });
-  assert.deepEqual(result, { groupId: GROUP_ID, members: [] });
+  assert.deepEqual(result, { groupId: GROUP_ID, members: [], nextOffset: null });
 });
 
 test("banned roster rejects malformed group identifiers before querying", async () => {
@@ -268,7 +268,10 @@ test("removed and banned member lists return at most 50 records and a next offse
   }));
   for (const [list, actorId] of [[listRemovedGroupMembers, "deputy"], [listBannedGroupMembers, "owner"]]) {
     let values;
-    const pool = { query: async (_sql, args) => { values = args; return { rows }; } };
+    const pool = { query: async (_sql, args) => {
+      values = args;
+      return { rows: args[3] === 0 ? rows : rows.slice(0, 1) };
+    } };
     const firstPage = await list(pool, { groupId: GROUP_ID, authenticatedUser: { id: actorId } });
     assert.equal(firstPage.members.length, 50);
     assert.equal(firstPage.nextOffset, 50);
@@ -276,8 +279,8 @@ test("removed and banned member lists return at most 50 records and a next offse
     const secondPage = await list(pool, {
       groupId: GROUP_ID, authenticatedUser: { id: actorId }, offset: 50
     });
-    assert.equal(secondPage.members.length, 50);
-    assert.equal(secondPage.nextOffset, 100);
+    assert.equal(secondPage.members.length, 1);
+    assert.equal(secondPage.nextOffset, null);
     assert.deepEqual(values, [GROUP_ID, actorId, 51, 50]);
   }
 });
