@@ -766,8 +766,8 @@ test("PostgreSQL integration: account deletion removes owned groups and anonymiz
     );
     assert.deepEqual(audit.rows, [
       { group_id: survivingGroupId, actor_eitaa_user_id: otherId, event_type: "account_deletion_invite_event", details: {} },
-      { group_id: survivingGroupId, actor_eitaa_user_id: otherId, event_type: "account_deletion_request_event", details: {} },
       { group_id: null, actor_eitaa_user_id: null, event_type: "account_deletion_owned_event", details: ownedAuditDetails },
+      { group_id: survivingGroupId, actor_eitaa_user_id: otherId, event_type: "account_deletion_request_event", details: {} },
       { group_id: survivingGroupId, actor_eitaa_user_id: null, event_type: "account_deletion_surviving_event", details: {} }
     ]);
   } finally {
