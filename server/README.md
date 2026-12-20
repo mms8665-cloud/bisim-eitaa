@@ -56,6 +56,10 @@ Group discovery, member-list endpoints, and the pending-request endpoint return 
 
 Invitation tokens are random 256-bit values. The raw token is returned once for copying; only its SHA-256 hash is stored. Creating a replacement invitation invalidates prior unused invitations for the same account and group. After Eitaa signs the launch data, the API forwards a valid signed `start_param` to the client and the UI fills the invitation field without auto-accepting it. This is only the receiving side: the repository does not yet generate an Eitaa launch/deep link, because its exact supported URL format has not been verified.
 
+### Retention cleanup command
+
+Run `npm run maintenance` as a one-off scheduled task using the same private database environment as the API. It removes expired/revoked sessions and consumed/expired invitations after the retention window (30 days by default). Set `RETENTION_DAYS` to an integer from 1 through 3650 to override the window. Audit log rows are not deleted. The command exits non-zero if the database is unavailable or cleanup fails; it does not start a background timer inside the API.
+
 ## Private environment configuration
 
 Set `EITAA_APP_TOKEN` and `DATABASE_URL` as private environment variables in the hosting service. Never put real values in this repository, GitHub Pages, frontend JavaScript, or screenshots. The checked-in `.env.example` contains placeholders only.

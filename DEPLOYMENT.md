@@ -48,6 +48,10 @@ The API listens on `0.0.0.0` and uses the configured `PORT`.
 
 Configure the host's health check to use `/health/ready` after the database and migrations are configured. The Docker image's built-in health check uses `/health` only, so it remains a process-liveness check.
 
+## Scheduled retention cleanup
+
+The API does not start an in-process cleanup timer. Configure the hosting provider's scheduler (or another trusted scheduler) to run `npm run maintenance` periodically as a one-off container task with the same private `DATABASE_URL` and `DATABASE_SSL` settings as the API. The command defaults to a 30-day retention window; optionally set `RETENTION_DAYS` to an integer from 1 through 3650. It removes only old sessions and invitations and intentionally leaves audit history untouched. Do not run it against a different database from the API.
+
 ## Before connecting the public frontend
 
 1. Deploy the API behind HTTPS.
