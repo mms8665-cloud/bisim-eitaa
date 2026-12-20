@@ -7,6 +7,7 @@ import { acceptGroupInvite, createGroupInvite, GroupInviteError } from "./invite
 import { createMembershipRequest, decideMembershipRequest, listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 import { GroupMembersError, listActiveGroupMembers } from "./group-members-repository.js";
 import { MemberManagementError, manageGroupMember, leaveGroup, listBannedGroupMembers, listRemovedGroupMembers } from "./member-management-repository.js";
+import { deleteAccountAndOwnedGroups, AccountDeletionError } from "./account-deletion-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -648,6 +649,50 @@ const server = http.createServer(async (request, response) => {
     }
   }
 
+  if (requestPath === "/api/v1/me/delete" && request.method === "POST") {
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+
+    let user;
+    try {
+      user = await findSessionUser(databasePool, token);
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+    if (!user) return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+
+    let body;
+    try {
+      body = await readJson(request);
+    } catch (error) {
+      const tooLarge = error.message === "body_too_large";
+      return sendJson(response, tooLarge ? 413 : 400, {
+        ok: false, error: tooLarge ? "request_body_too_large" : "invalid_json"
+      });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).length !== 1 || body.confirm !== true) {
+      return sendJson(response, 400, { ok: false, error: "account_deletion_confirmation_required" });
+    }
+
+    try {
+      const result = await deleteAccountAndOwnedGroups(databasePool, user);
+      if (!result.deleted) {
+        return sendJson(response, 404, { ok: false, error: "account_not_found" });
+      }
+      return sendJson(response, 200, { ok: true, accountDeleted: true, ownedGroupsDeleted: true });
+    } catch (error) {
+      if (error instanceof AccountDeletionError &&
+          error.code === "database_not_configured") {
+        return sendJson(response, 503, { ok: false, error: error.code });
+      }
+      return sendJson(response, 503, { ok: false, error: "account_deletion_failed" });
+    }
+  }
+
   if (request.url === "/api/v1/me" && request.method === "GET") {
     if (!databasePool) {
       return sendJson(response, 503, { ok: false, error: "database_not_configured" });
@@ -679,7 +724,7 @@ const server = http.createServer(async (request, response) => {
 
   if (request.url === "/health" || request.url === "/health/ready" ||
       request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa" ||
-      request.url === "/api/v1/me" || request.url === "/api/v1/auth/logout" ||
+      request.url === "/api/v1/me" || requestPath === "/api/v1/me/delete" || request.url === "/api/v1/auth/logout" ||
       request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine" ||
       request.url === "/api/v1/invites/accept") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
