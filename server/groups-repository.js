@@ -22,8 +22,8 @@ function normalizeUser(user) {
 }
 
 /**
- * Finds the single group originally created by this authenticated account.
- * The creator identity MUST come from a verified server-side session.
+ * Finds the non-deleted group currently owned by this authenticated account.
+ * The owner identity MUST come from a verified server-side session.
  */
 export async function findGroupOwnedByUser(pool, authenticatedUser) {
   if (!pool || typeof pool.query !== "function") {
