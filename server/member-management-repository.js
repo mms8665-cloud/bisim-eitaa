@@ -83,6 +83,15 @@ export async function manageGroupMember(pool, input) {
       if (target.status !== "active" || target.role !== "deputy") {
         throw new MemberManagementError("owner_transfer_requires_active_deputy");
       }
+      const targetOwnedGroup = await client.query(
+        `SELECT id FROM groups
+         WHERE owner_id = $1 AND status <> 'deleted' AND id <> $2
+         LIMIT 1 FOR UPDATE`,
+        [targetId, groupId]
+      );
+      if (targetOwnedGroup.rows.length > 0) {
+        throw new MemberManagementError("target_already_owns_free_group");
+      }
       await client.query(
         `UPDATE group_memberships SET role = 'deputy', updated_at = NOW()
          WHERE group_id = $1 AND eitaa_user_id = $2`,
@@ -164,6 +173,10 @@ export async function manageGroupMember(pool, input) {
     return { groupId, targetEitaaUserId: targetId, action, completed: true };
   } catch (error) {
     await rollbackQuietly(client);
+    if (error?.code === "23505" &&
+        error?.constraint === "groups_one_non_deleted_group_per_owner_idx") {
+      throw new MemberManagementError("target_already_owns_free_group");
+    }
     throw error;
   } finally {
     client.release();
