@@ -5,7 +5,7 @@
   "description": "Backend foundation for the Bisim Eitaa mini app",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "start": "node server.js",
