@@ -206,6 +206,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
   const removedId = `it-removed-${randomUUID()}`;
   const requesterId = `it-requester-${randomUUID()}`;
   let replacementGroupId = null;
+  const deputyOwnedGroupId = randomUUID();
 
   try {
     await runMigrations(pool);
@@ -376,6 +377,26 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     });
     assert.deepEqual(removedAfterUnban.members.map(member => member.eitaaUserId), [ordinaryId, removedId]);
 
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
+       VALUES ($1, 'Deputy existing free group', 'factory', 'private', $2, $2)`,
+      [deputyOwnedGroupId, deputyId]
+    );
+    await assert.rejects(
+      manageGroupMember(pool, {
+        groupId, authenticatedUser: { id: ownerId },
+        targetEitaaUserId: deputyId, action: "transfer_owner"
+      }),
+      error => error instanceof MemberManagementError &&
+        error.code === "target_already_owns_free_group"
+    );
+    const ownershipAfterBlockedTransfer = await pool.query(
+      "SELECT owner_id FROM groups WHERE id = $1",
+      [groupId]
+    );
+    assert.equal(ownershipAfterBlockedTransfer.rows[0].owner_id, ownerId);
+    await pool.query("DELETE FROM groups WHERE id = $1", [deputyOwnedGroupId]);
+
     const transfer = await manageGroupMember(pool, {
       groupId, authenticatedUser: { id: ownerId },
       targetEitaaUserId: deputyId, action: "transfer_owner"
@@ -467,6 +488,7 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
     ]);
   } finally {
     if (replacementGroupId) await pool.query("DELETE FROM groups WHERE id = $1", [replacementGroupId]).catch(() => {});
+    await pool.query("DELETE FROM groups WHERE id = $1", [deputyOwnedGroupId]).catch(() => {});
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
