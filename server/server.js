@@ -2,7 +2,7 @@ import http from "node:http";
 import { validateEitaaInitData } from "./auth.js";
 import { checkDatabase, createDatabasePool } from "./database.js";
 import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
-import { createGroupInDatabase, findGroupCreatedByUser, listDiscoverableGroups, GroupPersistenceError } from "./groups-repository.js";
+import { createGroupInDatabase, findGroupOwnedByUser, listDiscoverableGroups, GroupPersistenceError } from "./groups-repository.js";
 import { acceptGroupInvite, createGroupInvite, GroupInviteError } from "./invites-repository.js";
 import { createMembershipRequest, decideMembershipRequest, listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 import { GroupMembersError, listActiveGroupMembers } from "./group-members-repository.js";
@@ -579,7 +579,7 @@ const server = http.createServer(async (request, response) => {
     }
 
     try {
-      const group = await findGroupCreatedByUser(databasePool, user);
+      const group = await findGroupOwnedByUser(databasePool, user);
       return sendJson(response, 200, { ok: true, group });
     } catch (error) {
       if (error instanceof GroupPersistenceError &&
