@@ -51,10 +51,19 @@ export async function deleteAccountAndOwnedGroups(pool, authenticatedUser) {
     );
     await client.query(
       `UPDATE group_audit_log
-       SET details = CASE WHEN jsonb_typeof(details) = 'object'
-                          THEN details - 'targetEitaaUserId'
-                          ELSE details END
-       WHERE details->>'targetEitaaUserId' = $1`,
+       SET details = details
+         - CASE WHEN details->>'targetEitaaUserId' = $1
+                THEN ARRAY['targetEitaaUserId']::text[] ELSE ARRAY[]::text[] END
+         - CASE WHEN details->>'invitedEitaaUserId' = $1
+                THEN ARRAY['invitedEitaaUserId']::text[] ELSE ARRAY[]::text[] END
+         - CASE WHEN details->>'memberEitaaUserId' = $1
+                THEN ARRAY['memberEitaaUserId']::text[] ELSE ARRAY[]::text[] END
+       WHERE jsonb_typeof(details) = 'object'
+         AND (
+           details->>'targetEitaaUserId' = $1 OR
+           details->>'invitedEitaaUserId' = $1 OR
+           details->>'memberEitaaUserId' = $1
+         )`,
       [userId]
     );
     await client.query(
