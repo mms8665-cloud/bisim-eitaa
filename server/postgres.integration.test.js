@@ -709,8 +709,8 @@ test("PostgreSQL integration: account deletion removes owned groups and anonymiz
     await pool.query(
       `INSERT INTO group_audit_log (group_id, actor_eitaa_user_id, event_type, details)
        VALUES ($1, $2, 'owned_group_event', $3::jsonb),
-              ($4, $2, 'surviving_group_event', '{}'::jsonb)`,
-      [ownedGroupId, accountId, JSON.stringify(ownedAuditDetails), survivingGroupId]
+              ($4, $2, 'surviving_group_event', jsonb_build_object('targetEitaaUserId', $5))`,
+      [ownedGroupId, accountId, JSON.stringify(ownedAuditDetails), survivingGroupId, accountId]
     );
 
     const { deleteAccountAndOwnedGroups } = await import("./account-deletion-repository.js");
@@ -756,11 +756,11 @@ test("PostgreSQL integration: account deletion removes owned groups and anonymiz
     }]);
 
     const audit = await pool.query(
-      "SELECT group_id, actor_eitaa_user_id, event_type FROM group_audit_log WHERE event_type IN ('owned_group_event', 'surviving_group_event') ORDER BY event_type"
+      "SELECT group_id, actor_eitaa_user_id, event_type, details FROM group_audit_log WHERE event_type IN ('owned_group_event', 'surviving_group_event') ORDER BY event_type"
     );
     assert.deepEqual(audit.rows, [
-      { group_id: null, actor_eitaa_user_id: null, event_type: "owned_group_event" },
-      { group_id: survivingGroupId, actor_eitaa_user_id: null, event_type: "surviving_group_event" }
+      { group_id: null, actor_eitaa_user_id: null, event_type: "owned_group_event", details: ownedAuditDetails },
+      { group_id: survivingGroupId, actor_eitaa_user_id: null, event_type: "surviving_group_event", details: {} }
     ]);
   } finally {
     await pool.query("DELETE FROM groups WHERE id = ANY($1::uuid[])", [[ownedGroupId, survivingGroupId]]).catch(() => {});
