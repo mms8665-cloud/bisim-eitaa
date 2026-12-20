@@ -88,7 +88,6 @@ test("PostgreSQL integration: migrations and leaving a group", { skip: !enabled 
     );
     assert.ok(audit.rows.some((row) => row.event_type === "member_left"));
   } finally {
-    if (replacementGroupId) await pool.query("DELETE FROM groups WHERE id = $1", [replacementGroupId]).catch(() => {});
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
@@ -183,6 +182,7 @@ test("PostgreSQL integration: account-bound, hashed, single-use invitations", { 
     );
     assert.ok(used.rows[0].used_at);
   } finally {
+    if (replacementGroupId) await pool.query("DELETE FROM groups WHERE id = $1", [replacementGroupId]).catch(() => {});
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query(
       "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
