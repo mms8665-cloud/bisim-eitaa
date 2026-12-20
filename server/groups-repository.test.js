@@ -14,6 +14,7 @@ function makePool({ failAt } = {}) {
         error.constraint = "groups_one_non_deleted_group_per_owner_idx";
         throw error;
       }
+      if (normalized.startsWith("UPDATE users")) return { rowCount: 1, rows: [] };
       if (normalized.startsWith("INSERT INTO groups")) {
         return { rows: [{
           id: values[0],
@@ -41,14 +42,15 @@ const validInput = {
   visibility: "private"
 };
 
-test("group creation inserts user, group and owner membership in one transaction", async () => {
+test("group creation updates the existing authenticated user, group and owner membership in one transaction", async () => {
   const pool = makePool();
   const group = await createGroupInDatabase(pool, validInput);
   assert.equal(group.createdBy, "eitaa-123");
   assert.equal(group.ownerId, "eitaa-123");
   assert.equal(group.maxMembers, 20);
   assert.equal(pool.calls[0].sql, "BEGIN");
-  assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO users")));
+  assert.ok(pool.calls.some((call) => call.sql.startsWith("UPDATE users")));
+  assert.equal(pool.calls.some((call) => call.sql.startsWith("INSERT INTO users")), false);
   assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO groups")));
   assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_memberships")));
   assert.equal(pool.calls.at(-2).sql, "COMMIT");
@@ -205,4 +207,28 @@ test("public group discovery rejects invalid search options before querying", as
     error => error instanceof GroupPersistenceError && error.code === "invalid_group_search"
   );
   assert.equal(queried, false);
+});
+
+
+test("group creation cannot recreate an account deleted after its session was resolved", async () => {
+  const calls = [];
+  const client = {
+    async query(sql) {
+      const normalized = sql.replace(/\\s+/g, " ").trim();
+      calls.push(normalized);
+      if (normalized.startsWith("UPDATE users")) return { rowCount: 0, rows: [] };
+      return { rows: [] };
+    },
+    release() { calls.push("RELEASE"); }
+  };
+  const pool = { connect: async () => client };
+  await assert.rejects(
+    createGroupInDatabase(pool, validInput),
+    error => error instanceof GroupPersistenceError &&
+      error.code === "authenticated_user_not_found"
+  );
+  assert.ok(calls.includes("ROLLBACK"));
+  assert.equal(calls.some(sql => sql.startsWith("INSERT INTO users")), false);
+  assert.equal(calls.some(sql => sql.startsWith("INSERT INTO groups")), false);
+  assert.equal(calls.at(-1), "RELEASE");
 });
