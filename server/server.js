@@ -29,6 +29,16 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
+function getMemberListOffset(request) {
+  const url = new URL(request.url || "/", "http://localhost");
+  const values = url.searchParams.getAll("offset");
+  if (values.length > 1) return null;
+  if (values.length === 0) return 0;
+  if (!/^(0|[1-9][0-9]{0,5})$/.test(values[0])) return null;
+  const offset = Number(values[0]);
+  return Number.isSafeInteger(offset) && offset <= 100_000 ? offset : null;
+}
+
 async function readJson(request, maxBytes = 16 * 1024) {
   const chunks = [];
   let size = 0;
@@ -412,6 +422,8 @@ const server = http.createServer(async (request, response) => {
     if (request.method !== "GET") {
       return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
     }
+    const offset = getMemberListOffset(request);
+    if (offset === null) return sendJson(response, 400, { ok: false, error: "invalid_member_list_pagination" });
     const token = getBearerToken(request);
     if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
     if (!databasePool) return sendJson(response, 503, { ok: false, error: "database_not_configured" });
@@ -421,12 +433,12 @@ const server = http.createServer(async (request, response) => {
     if (!user) return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
     try {
       const result = await listRemovedGroupMembers(databasePool, {
-        groupId: removedMembersMatch[1], authenticatedUser: user
+        groupId: removedMembersMatch[1], authenticatedUser: user, offset
       });
       return sendJson(response, 200, { ok: true, ...result });
     } catch (error) {
       if (error instanceof MemberManagementError) {
-        const status = error.code === "invalid_group_id" ? 400 :
+        const status = ["invalid_group_id", "invalid_member_list_pagination"].includes(error.code) ? 400 :
           error.code === "group_not_found" ? 404 :
           error.code === "removed_members_permission_denied" ? 403 : 503;
         return sendJson(response, status, { ok: false, error: error.code });
@@ -440,6 +452,8 @@ const server = http.createServer(async (request, response) => {
     if (request.method !== "GET") {
       return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
     }
+    const offset = getMemberListOffset(request);
+    if (offset === null) return sendJson(response, 400, { ok: false, error: "invalid_member_list_pagination" });
     const token = getBearerToken(request);
     if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
     if (!databasePool) return sendJson(response, 503, { ok: false, error: "database_not_configured" });
@@ -449,12 +463,12 @@ const server = http.createServer(async (request, response) => {
     if (!user) return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
     try {
       const result = await listBannedGroupMembers(databasePool, {
-        groupId: bannedMembersMatch[1], authenticatedUser: user
+        groupId: bannedMembersMatch[1], authenticatedUser: user, offset
       });
       return sendJson(response, 200, { ok: true, ...result });
     } catch (error) {
       if (error instanceof MemberManagementError) {
-        const status = error.code === "invalid_group_id" ? 400 :
+        const status = ["invalid_group_id", "invalid_member_list_pagination"].includes(error.code) ? 400 :
           error.code === "group_not_found" ? 404 :
           error.code === "banned_members_permission_denied" ? 403 : 503;
         return sendJson(response, status, { ok: false, error: error.code });

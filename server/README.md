@@ -44,8 +44,10 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 - `POST /api/v1/groups/:groupId/requests/:requestId/decision`: approves or rejects a pending request. Approval enforces the 20-member capacity and adds the applicant as a normal member.
 - `POST /api/v1/groups/:groupId/leave`: lets a non-owner leave. The owner must transfer ownership first.
 - `POST /api/v1/groups/:groupId/members/:targetEitaaUserId/action`: performs one of `remove`, `ban`, `unban`, `promote_deputy`, `demote_deputy`, or `transfer_owner`, subject to role and target-state rules.
-- `GET /api/v1/groups/:groupId/removed-members`: lists removed accounts to active owners and deputies.
-- `GET /api/v1/groups/:groupId/banned-members`: lists banned accounts to the active group owner only.
+- `GET /api/v1/groups/:groupId/removed-members?offset=<number>`: lists removed accounts to active owners and deputies in pages of 50; `offset` defaults to 0 and is bounded to 100,000.
+- `GET /api/v1/groups/:groupId/banned-members?offset=<number>`: lists banned accounts to the active group owner only in pages of 50; `offset` defaults to 0 and is bounded to 100,000.
+
+Both member-list endpoints return `nextOffset` when another page is available, otherwise `null`. The UI loads later pages only when requested.
 
 ### Invitations
 

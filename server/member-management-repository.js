@@ -1,4 +1,14 @@
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MEMBER_LIST_PAGE_SIZE = 50;
+const MAX_MEMBER_LIST_OFFSET = 100_000;
+
+function normalizeMemberListOffset(value) {
+  const offset = value === undefined ? 0 : value;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > MAX_MEMBER_LIST_OFFSET) {
+    throw new MemberManagementError("invalid_member_list_pagination");
+  }
+  return offset;
+}
 
 export class MemberManagementError extends Error {
   constructor(code) {
@@ -256,44 +266,40 @@ export async function leaveGroup(pool, input) {
  * and roster read share one SQL statement to avoid authorization races.
  */
 export async function listRemovedGroupMembers(pool, input) {
-  if (!pool || typeof pool.query !== "function") {
-    throw new MemberManagementError("database_not_configured");
-  }
+  if (!pool || typeof pool.query !== "function") throw new MemberManagementError("database_not_configured");
   const actorId = normalizeUser(input?.authenticatedUser);
   const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const offset = normalizeMemberListOffset(input?.offset);
   const result = await pool.query(
     `WITH access AS (
        SELECT
          EXISTS (SELECT 1 FROM groups g WHERE g.id = $1 AND g.status = 'active') AS group_exists,
          EXISTS (
-           SELECT 1 FROM groups g
-           JOIN group_memberships actor ON actor.group_id = g.id
-           WHERE g.id = $1 AND g.status = 'active'
-             AND actor.eitaa_user_id = $2
-             AND actor.role IN ('owner', 'deputy')
-             AND actor.status = 'active'
+           SELECT 1 FROM groups g JOIN group_memberships actor ON actor.group_id = g.id
+           WHERE g.id = $1 AND g.status = 'active' AND actor.eitaa_user_id = $2
+             AND actor.role IN ('owner', 'deputy') AND actor.status = 'active'
          ) AS allowed
      )
-     SELECT access.group_exists, access.allowed,
-            gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
+     SELECT access.group_exists, access.allowed, gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
      FROM access
-     LEFT JOIN group_memberships gm
-       ON access.allowed AND gm.group_id = $1 AND gm.status = 'removed'
+     LEFT JOIN group_memberships gm ON access.allowed AND gm.group_id = $1 AND gm.status = 'removed'
      LEFT JOIN users u ON u.eitaa_user_id = gm.eitaa_user_id
-     ORDER BY gm.updated_at DESC NULLS LAST, gm.eitaa_user_id ASC NULLS LAST`,
-    [groupId, actorId]
+     ORDER BY gm.updated_at DESC NULLS LAST, gm.eitaa_user_id ASC NULLS LAST
+     LIMIT $3 OFFSET $4`,
+    [groupId, actorId, MEMBER_LIST_PAGE_SIZE + 1, offset]
   );
   const first = result.rows[0];
   if (!first?.group_exists) throw new MemberManagementError("group_not_found");
   if (!first.allowed) throw new MemberManagementError("removed_members_permission_denied");
+  const pageRows = result.rows.filter(row => row.eitaa_user_id !== null);
+  const hasMore = pageRows.length > MEMBER_LIST_PAGE_SIZE;
   return {
     groupId,
-    members: result.rows.filter(row => row.eitaa_user_id !== null).map(row => ({
-      eitaaUserId: row.eitaa_user_id,
-      firstName: row.first_name,
-      username: row.username,
-      removedAt: row.updated_at
-    }))
+    members: pageRows.slice(0, MEMBER_LIST_PAGE_SIZE).map(row => ({
+      eitaaUserId: row.eitaa_user_id, firstName: row.first_name,
+      username: row.username, removedAt: row.updated_at
+    })),
+    nextOffset: hasMore ? offset + MEMBER_LIST_PAGE_SIZE : null
   };
 }
 
@@ -301,43 +307,42 @@ export async function listRemovedGroupMembers(pool, input) {
  * Lists banned accounts only for the active group owner. The access decision
  * and roster read share one SQL statement to avoid authorization races.
  */
+
 export async function listBannedGroupMembers(pool, input) {
-  if (!pool || typeof pool.query !== "function") {
-    throw new MemberManagementError("database_not_configured");
-  }
+  if (!pool || typeof pool.query !== "function") throw new MemberManagementError("database_not_configured");
   const actorId = normalizeUser(input?.authenticatedUser);
   const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const offset = normalizeMemberListOffset(input?.offset);
   const result = await pool.query(
     `WITH access AS (
        SELECT
          EXISTS (SELECT 1 FROM groups g WHERE g.id = $1 AND g.status = 'active') AS group_exists,
          EXISTS (
-           SELECT 1 FROM groups g
-           JOIN group_memberships actor ON actor.group_id = g.id
+           SELECT 1 FROM groups g JOIN group_memberships actor ON actor.group_id = g.id
            WHERE g.id = $1 AND g.owner_id = $2 AND g.status = 'active'
-             AND actor.eitaa_user_id = $2
-             AND actor.role = 'owner' AND actor.status = 'active'
+             AND actor.eitaa_user_id = $2 AND actor.role = 'owner' AND actor.status = 'active'
          ) AS allowed
      )
-     SELECT access.group_exists, access.allowed,
-            gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
+     SELECT access.group_exists, access.allowed, gm.eitaa_user_id, u.first_name, u.username, gm.updated_at
      FROM access
-     LEFT JOIN group_memberships gm
-       ON access.allowed AND gm.group_id = $1 AND gm.status = 'banned'
+     LEFT JOIN group_memberships gm ON access.allowed AND gm.group_id = $1 AND gm.status = 'banned'
      LEFT JOIN users u ON u.eitaa_user_id = gm.eitaa_user_id
-     ORDER BY gm.updated_at DESC NULLS LAST, gm.eitaa_user_id ASC NULLS LAST`,
-    [groupId, actorId]
+     ORDER BY gm.updated_at DESC NULLS LAST, gm.eitaa_user_id ASC NULLS LAST
+     LIMIT $3 OFFSET $4`,
+    [groupId, actorId, MEMBER_LIST_PAGE_SIZE + 1, offset]
   );
   const first = result.rows[0];
   if (!first?.group_exists) throw new MemberManagementError("group_not_found");
   if (!first.allowed) throw new MemberManagementError("banned_members_permission_denied");
+  const pageRows = result.rows.filter(row => row.eitaa_user_id !== null);
+  const hasMore = pageRows.length > MEMBER_LIST_PAGE_SIZE;
   return {
     groupId,
-    members: result.rows.filter(row => row.eitaa_user_id !== null).map(row => ({
-      eitaaUserId: row.eitaa_user_id,
-      firstName: row.first_name,
-      username: row.username,
-      bannedAt: row.updated_at
-    }))
+    members: pageRows.slice(0, MEMBER_LIST_PAGE_SIZE).map(row => ({
+      eitaaUserId: row.eitaa_user_id, firstName: row.first_name,
+      username: row.username, bannedAt: row.updated_at
+    })),
+    nextOffset: hasMore ? offset + MEMBER_LIST_PAGE_SIZE : null
   };
 }
+

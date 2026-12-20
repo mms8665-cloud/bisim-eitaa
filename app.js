@@ -57,6 +57,8 @@
   const loadRemovedMembersButton = document.getElementById("load-removed-members-button");
   const removedMemberListMessage = document.getElementById("removed-member-list-message");
   const removedMemberList = document.getElementById("removed-member-list");
+  const loadMoreRemovedMembersButton = document.getElementById("load-more-removed-members-button");
+  const loadMoreBannedMembersButton = document.getElementById("load-more-banned-members-button");
 
   const webApp = window.Eitaa && window.Eitaa.WebApp;
   const apiBase = (window.BISIM_API_BASE || "").replace(/\/$/, "");
@@ -67,6 +69,10 @@
   let currentEitaaUserId = "";
   let currentGroup = null;
   let groupCreated = false;
+  let removedMembersNextOffset = null;
+  let bannedMembersNextOffset = null;
+  let removedMembersGroupId = "";
+  let bannedMembersGroupId = "";
 
   function show(message, description) {
     status.textContent = message;
@@ -123,6 +129,12 @@
     pendingRequestList.replaceChildren();
     bannedMemberList.replaceChildren();
     removedMemberList.replaceChildren();
+    bannedMembersNextOffset = null;
+    removedMembersNextOffset = null;
+    bannedMembersGroupId = "";
+    removedMembersGroupId = "";
+    loadMoreBannedMembersButton.hidden = true;
+    loadMoreRemovedMembersButton.hidden = true;
 
     [
       formMessage, logoutMessage, deleteAccountMessage, inviteAcceptMessage, membershipRequestMessage,
@@ -670,27 +682,33 @@
     }
   }
 
-  async function loadRemovedMembers() {
+  async function loadRemovedMembers(loadMore = false) {
     const groupId = managedGroupIdInput.value.trim();
     if (!groupId || !sessionToken) return;
+    if (loadMore && (groupId !== removedMembersGroupId || removedMembersNextOffset === null)) return;
+    const offset = loadMore ? removedMembersNextOffset : 0;
+    if (!loadMore) {
+      removedMembersGroupId = groupId;
+      removedMembersNextOffset = null;
+      removedMemberList.replaceChildren();
+      loadMoreRemovedMembersButton.hidden = true;
+    }
     loadRemovedMembersButton.disabled = true;
-    setMessage(removedMemberListMessage, "در حال دریافت فهرست اعضای حذف‌شده…");
-    removedMemberList.replaceChildren();
+    loadMoreRemovedMembersButton.disabled = true;
+    setMessage(removedMemberListMessage, loadMore ? "در حال دریافت صفحه بعدی اعضای حذف‌شده…" : "در حال دریافت فهرست اعضای حذف‌شده…");
     try {
       const { response, result } = await apiRequest(
-        "/api/v1/groups/" + encodeURIComponent(groupId) + "/removed-members",
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/removed-members?offset=" + offset,
         { method: "GET" }
       );
-      if (!response.ok || !result.ok) {
-        setMessage(removedMemberListMessage,
-          "دریافت فهرست انجام نشد؛ فقط مدیر اصلی یا معاون فعال مجاز است.");
+      if (!response.ok || !result.ok || !Array.isArray(result.members)) {
+        setMessage(removedMemberListMessage, "دریافت فهرست انجام نشد؛ فقط مدیر اصلی یا معاون فعال مجاز است.");
         return;
       }
-      if (!result.members.length) {
+      if (!loadMore && result.members.length === 0) {
         setMessage(removedMemberListMessage, "هیچ عضو حذف‌شده‌ای در این گروه وجود ندارد.");
         return;
       }
-      setMessage(removedMemberListMessage, result.members.length + " عضو حذف‌شده پیدا شد.");
       for (const member of result.members) {
         const item = document.createElement("article");
         item.className = "request-item";
@@ -706,35 +724,47 @@
         item.append(name, identity, button);
         removedMemberList.append(item);
       }
+      removedMembersNextOffset = Number.isSafeInteger(result.nextOffset) && result.nextOffset > offset ? result.nextOffset : null;
+      loadMoreRemovedMembersButton.hidden = removedMembersNextOffset === null;
+      setMessage(removedMemberListMessage, removedMemberList.childElementCount + " عضو حذف‌شده نمایش داده شده است." +
+        (removedMembersNextOffset === null ? "" : " برای مشاهده موارد بعدی، دکمه بارگذاری بیشتر را بزنید."));
     } catch {
       setMessage(removedMemberListMessage, "ارتباط با سرور برقرار نشد.");
     } finally {
       loadRemovedMembersButton.disabled = false;
+      loadMoreRemovedMembersButton.disabled = false;
     }
   }
 
-  async function loadBannedMembers() {
+  async function loadBannedMembers(loadMore = false) {
     const groupId = managedGroupIdInput.value.trim();
     if (!groupId || !sessionToken) return;
+    if (loadMore && (groupId !== bannedMembersGroupId || bannedMembersNextOffset === null)) return;
+    const offset = loadMore ? bannedMembersNextOffset : 0;
+    if (!loadMore) {
+      bannedMembersGroupId = groupId;
+      bannedMembersNextOffset = null;
+      bannedMemberList.replaceChildren();
+      loadMoreBannedMembersButton.hidden = true;
+    }
     loadBannedMembersButton.disabled = true;
-    setMessage(bannedMemberListMessage, "در حال دریافت فهرست حساب‌های مسدودشده…");
-    bannedMemberList.replaceChildren();
+    loadMoreBannedMembersButton.disabled = true;
+    setMessage(bannedMemberListMessage, loadMore ? "در حال دریافت صفحه بعدی حساب‌های مسدودشده…" : "در حال دریافت فهرست حساب‌های مسدودشده…");
     try {
       const { response, result } = await apiRequest(
-        "/api/v1/groups/" + encodeURIComponent(groupId) + "/banned-members",
+        "/api/v1/groups/" + encodeURIComponent(groupId) + "/banned-members?offset=" + offset,
         { method: "GET" }
       );
-      if (!response.ok || !result.ok) {
+      if (!response.ok || !result.ok || !Array.isArray(result.members)) {
         setMessage(bannedMemberListMessage, response.status === 403
           ? "فقط مدیر اصلی می‌تواند فهرست مسدودشده‌ها را ببیند."
           : "دریافت فهرست انجام نشد؛ اتصال سرور را بررسی کنید.");
         return;
       }
-      if (!result.members.length) {
+      if (!loadMore && result.members.length === 0) {
         setMessage(bannedMemberListMessage, "در حال حاضر هیچ حساب مسدودشده‌ای در این گروه وجود ندارد.");
         return;
       }
-      setMessage(bannedMemberListMessage, result.members.length + " حساب مسدودشده پیدا شد.");
       for (const member of result.members) {
         const item = document.createElement("article");
         item.className = "request-item";
@@ -748,15 +778,20 @@
         button.textContent = "رفع مسدودی";
         button.addEventListener("click", async () => {
           const succeeded = await performMemberAction(groupId, member.eitaaUserId, "unban", button);
-          if (succeeded) await loadBannedMembers();
+          if (succeeded) await loadBannedMembers(false);
         });
         item.append(name, identity, button);
         bannedMemberList.append(item);
       }
+      bannedMembersNextOffset = Number.isSafeInteger(result.nextOffset) && result.nextOffset > offset ? result.nextOffset : null;
+      loadMoreBannedMembersButton.hidden = bannedMembersNextOffset === null;
+      setMessage(bannedMemberListMessage, bannedMemberList.childElementCount + " حساب مسدودشده نمایش داده شده است." +
+        (bannedMembersNextOffset === null ? "" : " برای مشاهده موارد بعدی، دکمه بارگذاری بیشتر را بزنید."));
     } catch {
       setMessage(bannedMemberListMessage, "ارتباط با سرور برقرار نشد.");
     } finally {
       loadBannedMembersButton.disabled = false;
+      loadMoreBannedMembersButton.disabled = false;
     }
   }
 
@@ -1102,8 +1137,10 @@
   document.getElementById("copy-invite-token").addEventListener("click", () =>
     copyText(issuedInviteToken.value, createInviteMessage));
   loadRequestsButton.addEventListener("click", loadPendingRequests);
-  loadBannedMembersButton.addEventListener("click", loadBannedMembers);
-  loadRemovedMembersButton.addEventListener("click", loadRemovedMembers);
+  loadBannedMembersButton.addEventListener("click", () => loadBannedMembers(false));
+  loadRemovedMembersButton.addEventListener("click", () => loadRemovedMembers(false));
+  loadMoreBannedMembersButton.addEventListener("click", () => loadBannedMembers(true));
+  loadMoreRemovedMembersButton.addEventListener("click", () => loadRemovedMembers(true));
   unbanMemberForm.addEventListener("submit", async event => {
     event.preventDefault();
     const groupId = managedGroupIdInput.value.trim();

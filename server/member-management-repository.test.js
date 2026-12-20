@@ -186,12 +186,14 @@ test("banned roster returns only banned accounts and requires the active owner",
   const result = await listBannedGroupMembers(pool, {
     groupId: GROUP_ID, authenticatedUser: { id: "owner" }
   });
-  assert.deepEqual(captured.values, [GROUP_ID, "owner"]);
+  assert.deepEqual(captured.values, [GROUP_ID, "owner", 51, 0]);
   assert.match(captured.sql, /g\.owner_id = \$2/);
   assert.match(captured.sql, /actor\.role = 'owner'/);
   assert.match(captured.sql, /actor\.status = 'active'/);
   assert.match(captured.sql, /g\.status = 'active'/);
   assert.match(captured.sql, /gm\.status = 'banned'/);
+  assert.ok(captured.sql.includes("LIMIT $3 OFFSET $4"));
+  assert.equal(result.nextOffset, null);
   assert.deepEqual(result.members[0], {
     eitaaUserId: "blocked-user", firstName: "کاربر",
     username: "blocked", bannedAt: "2026-12-18T07:00:00.000Z"
@@ -224,11 +226,13 @@ test("removed roster is visible only to active owners and deputies and excludes 
   const result = await listRemovedGroupMembers(pool, {
     groupId: GROUP_ID, authenticatedUser: { id: "deputy" }
   });
-  assert.deepEqual(captured.values, [GROUP_ID, "deputy"]);
+  assert.deepEqual(captured.values, [GROUP_ID, "deputy", 51, 0]);
   assert.match(captured.sql, /actor\.role IN \('owner', 'deputy'\)/);
   assert.match(captured.sql, /actor\.status = 'active'/);
   assert.match(captured.sql, /g\.status = 'active'/);
   assert.match(captured.sql, /gm\.status = 'removed'/);
+  assert.ok(captured.sql.includes("LIMIT $3 OFFSET $4"));
+  assert.equal(result.nextOffset, null);
   assert.deepEqual(result.members[0], {
     eitaaUserId: "removed-user", firstName: "کاربر خارج‌شده",
     username: "former_member", removedAt: "2026-12-18T07:00:00.000Z"
@@ -254,4 +258,38 @@ test("banned roster rejects malformed group identifiers before querying", async 
     groupId: "not-a-uuid", authenticatedUser: { id: "owner" }
   }), "invalid_group_id");
   assert.equal(queried, false);
+});
+
+
+test("removed and banned member lists return at most 50 records and a next offset", async () => {
+  const rows = Array.from({ length: 51 }, (_, index) => ({
+    group_exists: true, allowed: true, eitaa_user_id: "member-" + index,
+    first_name: "Member " + index, username: null, updated_at: "2026-12-18T07:00:00.000Z"
+  }));
+  for (const [list, actorId] of [[listRemovedGroupMembers, "deputy"], [listBannedGroupMembers, "owner"]]) {
+    let values;
+    const pool = { query: async (_sql, args) => { values = args; return { rows }; } };
+    const firstPage = await list(pool, { groupId: GROUP_ID, authenticatedUser: { id: actorId } });
+    assert.equal(firstPage.members.length, 50);
+    assert.equal(firstPage.nextOffset, 50);
+    assert.deepEqual(values, [GROUP_ID, actorId, 51, 0]);
+    const secondPage = await list(pool, {
+      groupId: GROUP_ID, authenticatedUser: { id: actorId }, offset: 50
+    });
+    assert.equal(secondPage.members.length, 50);
+    assert.equal(secondPage.nextOffset, 100);
+    assert.deepEqual(values, [GROUP_ID, actorId, 51, 50]);
+  }
+});
+
+test("member-list pagination rejects negative, fractional, and excessive offsets before querying", async () => {
+  for (const list of [listRemovedGroupMembers, listBannedGroupMembers]) {
+    let queried = false;
+    const pool = { query: async () => { queried = true; return { rows: [] }; } };
+    for (const offset of [-1, 1.5, 100001, Number.NaN]) {
+      await rejectsCode(list(pool, { groupId: GROUP_ID, authenticatedUser: { id: "owner" }, offset }),
+        "invalid_member_list_pagination");
+    }
+    assert.equal(queried, false);
+  }
 });

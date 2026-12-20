@@ -113,3 +113,16 @@ test("account deletion UI requires explicit confirmation and calls the authentic
   assert.match(app, /sessionToken = ""/);
   assert.match(css, /\.danger-button/);
 });
+
+
+test("removed and banned member lists expose pagination controls and request bounded pages", () => {
+  for (const id of ["load-more-banned-members-button", "load-more-removed-members-button"]) {
+    assert.ok(html.includes('id="' + id + '"'), "missing pagination control: " + id);
+    assert.match(html, new RegExp('id="' + id + '"[^>]*hidden'));
+  }
+  assert.ok(app.includes("removed-members?offset="));
+  assert.ok(app.includes("banned-members?offset="));
+  assert.ok(app.includes("loadMoreRemovedMembersButton.addEventListener"));
+  assert.ok(app.includes("loadMoreBannedMembersButton.addEventListener"));
+  assert.ok(app.includes("result.nextOffset"));
+});
