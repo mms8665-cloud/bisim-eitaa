@@ -172,3 +172,25 @@ test("rejects Eitaa profile fields longer than the database limits", () => {
     assert.deepEqual(result, { valid: false, error: "invalid_user_data" });
   }
 });
+
+test("accepts a documented 52-bit Eitaa user ID supplied as a decimal string", () => {
+  const result = validateEitaaInitData(
+    signedInitData({ user: JSON.stringify({ id: "4503599627370495" }) }),
+    APP_TOKEN,
+    NOW_MS
+  );
+  assert.equal(result.valid, true);
+  assert.equal(result.user.id, "4503599627370495");
+});
+
+test("rejects Eitaa user IDs outside the documented positive 52-bit integer range", () => {
+  const invalidIds = [0, -1, 1.5, "0", "-1", "1.5", "4503599627370496", "x"];
+  for (const id of invalidIds) {
+    const result = validateEitaaInitData(
+      signedInitData({ user: JSON.stringify({ id }) }),
+      APP_TOKEN,
+      NOW_MS
+    );
+    assert.deepEqual(result, { valid: false, error: "invalid_user_data" });
+  }
+});
