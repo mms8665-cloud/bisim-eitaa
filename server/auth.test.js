@@ -147,6 +147,16 @@ test("ignores a start parameter that is not an invitation token", () => {
   assert.equal(result.startParam, null);
 });
 
+test("rejects a start parameter changed after Eitaa signed the initData", () => {
+  const fields = new URLSearchParams(
+    signedInitData({ start_param: "A".repeat(43) })
+  );
+  fields.set("start_param", "B".repeat(43));
+
+  const result = validateEitaaInitData(fields.toString(), APP_TOKEN, NOW_MS);
+  assert.deepEqual(result, { valid: false, error: "invalid_signature" });
+});
+
 test("rejects an empty or oversized Eitaa user ID", () => {
   for (const id of ["", "x".repeat(129)]) {
     const result = validateEitaaInitData(
