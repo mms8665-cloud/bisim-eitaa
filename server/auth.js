@@ -43,9 +43,16 @@ export function validateEitaaInitData(initData, appToken, nowMs = Date.now()) {
   } catch {
     return { valid: false, error: "invalid_user_data" };
   }
+  const userId = user && typeof user === "object" && !Array.isArray(user)
+    ? user.id
+    : null;
+  const validUserId = (typeof userId === "number" &&
+      Number.isSafeInteger(userId) && userId > 0 && userId <= 4_503_599_627_370_495) ||
+    (typeof userId === "string" && /^[1-9][0-9]{0,15}$/.test(userId) &&
+      BigInt(userId) <= 4_503_599_627_370_495n);
+
   if (!user || typeof user !== "object" || Array.isArray(user) ||
-      !(typeof user.id === "string" || Number.isSafeInteger(user.id)) ||
-      String(user.id).length < 1 || String(user.id).length > 128 ||
+      !validUserId ||
       (typeof user.first_name === "string" && user.first_name.length > 128) ||
       (typeof user.username === "string" && user.username.length > 64)) {
     return { valid: false, error: "invalid_user_data" };
