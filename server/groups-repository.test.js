@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGroupInDatabase, findGroupCreatedByUser, listDiscoverableGroups, GroupPersistenceError } from "./groups-repository.js";
+import { createGroupInDatabase, findGroupOwnedByUser, listDiscoverableGroups, GroupPersistenceError } from "./groups-repository.js";
 
 function makePool({ failAt } = {}) {
   const calls = [];
@@ -11,7 +11,7 @@ function makePool({ failAt } = {}) {
       if (failAt && normalized.startsWith(failAt)) {
         const error = new Error("simulated database failure");
         error.code = "23505";
-        error.constraint = "groups_created_by_key";
+        error.constraint = "groups_one_non_deleted_group_per_owner_idx";
         throw error;
       }
       if (normalized.startsWith("INSERT INTO groups")) {
@@ -108,13 +108,13 @@ test("group lookup uses the verified account ID and maps the database row", asyn
     }
   };
 
-  const group = await findGroupCreatedByUser(pool, {
+  const group = await findGroupOwnedByUser(pool, {
     id: " eitaa-123 ",
     firstName: "Test"
   });
 
   assert.equal(calls.length, 1);
-  assert.match(calls[0].sql, /WHERE created_by = \$1/);
+  assert.match(calls[0].sql, /WHERE owner_id = \\$1 AND status <> 'deleted'/);
   assert.deepEqual(calls[0].values, ["eitaa-123"]);
   assert.deepEqual(group, {
     id: "group-1",
@@ -132,7 +132,7 @@ test("group lookup uses the verified account ID and maps the database row", asyn
 test("group lookup returns null when the authenticated account has not created a group", async () => {
   const pool = { query: async () => ({ rows: [] }) };
   assert.equal(
-    await findGroupCreatedByUser(pool, { id: "eitaa-new-user" }),
+    await findGroupOwnedByUser(pool, { id: "eitaa-new-user" }),
     null
   );
 });
@@ -146,7 +146,7 @@ test("group lookup rejects an unverified or malformed account identity", async (
     }
   };
   await assert.rejects(
-    findGroupCreatedByUser(pool, null),
+    findGroupOwnedByUser(pool, null),
     (error) => error instanceof GroupPersistenceError &&
       error.code === "invalid_authenticated_user"
   );
@@ -155,7 +155,7 @@ test("group lookup rejects an unverified or malformed account identity", async (
 
 test("group lookup reports a missing database configuration", async () => {
   await assert.rejects(
-    findGroupCreatedByUser(null, { id: "eitaa-123" }),
+    findGroupOwnedByUser(null, { id: "eitaa-123" }),
     (error) => error instanceof GroupPersistenceError &&
       error.code === "database_not_configured"
   );
