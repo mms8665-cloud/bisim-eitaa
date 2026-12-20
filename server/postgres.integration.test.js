@@ -709,7 +709,7 @@ test("PostgreSQL integration: account deletion removes owned groups and anonymiz
     await pool.query(
       `INSERT INTO group_audit_log (group_id, actor_eitaa_user_id, event_type, details)
        VALUES ($1, $2, 'owned_group_event', $3::jsonb),
-              ($4, $2, 'surviving_group_event', jsonb_build_object('targetEitaaUserId', $5))`,
+              ($4, $2, 'surviving_group_event', jsonb_build_object('targetEitaaUserId', $5::text))`,
       [ownedGroupId, accountId, JSON.stringify(ownedAuditDetails), survivingGroupId, accountId]
     );
 
