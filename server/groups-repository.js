@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import { validateGroupCreation, GROUP_LIMITS } from "./groups.js";
 
+const GROUP_DISCOVERY_PAGE_SIZE = 20;
+const MAX_GROUP_DISCOVERY_OFFSET = 100_000;
+
 export class GroupPersistenceError extends Error {
   constructor(code, message = code) {
     super(message);
@@ -59,12 +62,13 @@ export async function findGroupOwnedByUser(pool, authenticatedUser) {
  * Lists only active public groups. Private and approval-only groups are never
  * discoverable through this endpoint. Member identities are deliberately omitted.
  */
-export async function listDiscoverableGroups(pool, { query = "", limit = 20 } = {}) {
+export async function listDiscoverableGroups(pool, { query = "", limit = GROUP_DISCOVERY_PAGE_SIZE, offset = 0 } = {}) {
   if (!pool || typeof pool.query !== "function") {
     throw new GroupPersistenceError("database_not_configured");
   }
   if (typeof query !== "string" || query.length > 60 ||
-      !Number.isSafeInteger(limit) || limit < 1 || limit > 20) {
+      !Number.isSafeInteger(limit) || limit < 1 || limit > GROUP_DISCOVERY_PAGE_SIZE ||
+      !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_GROUP_DISCOVERY_OFFSET) {
     throw new GroupPersistenceError("invalid_group_search");
   }
 
@@ -78,11 +82,12 @@ export async function listDiscoverableGroups(pool, { query = "", limit = 20 } = 
        AND ($1 = '' OR g.name ILIKE $2)
      GROUP BY g.id
      ORDER BY g.created_at DESC, g.id
-     LIMIT $3`,
-    [search, `%${search}%`, limit]
+     LIMIT $3 OFFSET $4`,
+    [search, `%${search}%`, limit + 1, offset]
   );
 
-  return result.rows.map((row) => ({
+  const hasMore = result.rows.length > limit;
+  const groups = result.rows.slice(0, limit).map((row) => ({
     id: row.id,
     name: row.name,
     category: row.category,
@@ -90,6 +95,7 @@ export async function listDiscoverableGroups(pool, { query = "", limit = 20 } = 
     maxMembers: row.max_members,
     createdAt: row.created_at
   }));
+  return { groups, nextOffset: hasMore ? offset + limit : null };
 }
 
 async function rollbackQuietly(client) {

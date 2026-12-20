@@ -180,19 +180,33 @@ test("public group discovery queries active public groups and exposes no member 
     }
   };
 
-  const groups = await listDiscoverableGroups(pool, { query: "عمومی", limit: 10 });
+  const page = await listDiscoverableGroups(pool, { query: "عمومی", limit: 10 });
   assert.ok(calls[0].sql.includes("g.visibility = 'public'"));
   assert.ok(calls[0].sql.includes("g.status = 'active'"));
-  assert.deepEqual(calls[0].values, ["عمومی", "%عمومی%", 10]);
-  assert.deepEqual(groups, [{
-    id: "public-group",
-    name: "گروه عمومی",
-    category: "factory",
-    activeMembers: 3,
-    maxMembers: 20,
-    createdAt: "2026-12-18T00:00:00.000Z"
-  }]);
-  assert.equal(Object.hasOwn(groups[0], "eitaaUserId"), false);
+  assert.ok(calls[0].sql.includes("ORDER BY g.created_at DESC, g.id"));
+  assert.ok(calls[0].sql.includes("LIMIT $3 OFFSET $4"));
+  assert.deepEqual(calls[0].values, ["عمومی", "%عمومی%", 11, 0]);
+  assert.deepEqual(page, { groups: [{
+    id: "public-group", name: "گروه عمومی", category: "factory",
+    activeMembers: 3, maxMembers: 20, createdAt: "2026-12-18T00:00:00.000Z"
+  }], nextOffset: null });
+  assert.equal(Object.hasOwn(page.groups[0], "eitaaUserId"), false);
+});
+
+test("public group discovery returns a stable next offset after a full page", async () => {
+  const rows = Array.from({ length: 21 }, (_, index) => ({
+    id: "group-" + index, name: "Public group " + index, category: "factory",
+    active_members: 2, max_members: 20, created_at: "2026-12-18T00:00:00.000Z"
+  }));
+  const calls = [];
+  const pool = { async query(sql, values) {
+    calls.push({ sql: sql.replace(/\s+/g, " ").trim(), values });
+    return { rows };
+  }};
+  const page = await listDiscoverableGroups(pool, { query: "Public", limit: 20, offset: 40 });
+  assert.equal(page.groups.length, 20);
+  assert.equal(page.nextOffset, 60);
+  assert.deepEqual(calls[0].values, ["Public", "%Public%", 21, 40]);
 });
 
 test("public group discovery rejects invalid search options before querying", async () => {
@@ -204,6 +218,14 @@ test("public group discovery rejects invalid search options before querying", as
   );
   await assert.rejects(
     listDiscoverableGroups(pool, { limit: 21 }),
+    error => error instanceof GroupPersistenceError && error.code === "invalid_group_search"
+  );
+  await assert.rejects(
+    listDiscoverableGroups(pool, { offset: 100_001 }),
+    error => error instanceof GroupPersistenceError && error.code === "invalid_group_search"
+  );
+  await assert.rejects(
+    listDiscoverableGroups(pool, { offset: 1.5 }),
     error => error instanceof GroupPersistenceError && error.code === "invalid_group_search"
   );
   assert.equal(queried, false);

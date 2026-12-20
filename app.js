@@ -37,6 +37,7 @@
   const publicGroupSearchButton = document.getElementById("public-group-search-button");
   const publicGroupSearchMessage = document.getElementById("public-group-search-message");
   const publicGroupResults = document.getElementById("public-group-results");
+  const loadMorePublicGroupsButton = document.getElementById("load-more-public-groups-button");
 
   const managementTools = document.getElementById("group-management-tools");
   const managedGroupIdInput = document.getElementById("managed-group-id");
@@ -74,6 +75,8 @@
   let bannedMembersNextOffset = null;
   let membershipRequestsNextOffset = null;
   let membershipRequestsGroupId = "";
+  let publicGroupsNextOffset = null;
+  let publicGroupsQuery = "";
   let removedMembersGroupId = "";
   let bannedMembersGroupId = "";
 
@@ -128,6 +131,9 @@
     groupMemberList.replaceChildren();
     publicGroupSearchForm.reset();
     publicGroupResults.replaceChildren();
+    publicGroupsNextOffset = null;
+    publicGroupsQuery = "";
+    loadMorePublicGroupsButton.hidden = true;
     setMessage(publicGroupSearchMessage, "برای جست‌وجو، اتصال سرور لازم است.");
     pendingRequestList.replaceChildren();
     membershipRequestsNextOffset = null;
@@ -542,10 +548,11 @@
     }
   }
 
-  function renderPublicGroups(groups) {
-    publicGroupResults.replaceChildren();
+  function renderPublicGroups(groups, append = false) {
+    if (!append) publicGroupResults.replaceChildren();
     if (!Array.isArray(groups) || groups.length === 0) {
-      setMessage(publicGroupSearchMessage, "گروه عمومی فعالی با این نام پیدا نشد.");
+      if (!append) setMessage(publicGroupSearchMessage, "گروه عمومی فعالی با این نام پیدا نشد.");
+      else setMessage(publicGroupSearchMessage, "گروه دیگری برای نمایش باقی نمانده است.");
       return;
     }
 
@@ -597,14 +604,18 @@
     }
 
     publicGroupSearchButton.disabled = true;
+    loadMorePublicGroupsButton.hidden = true;
+    publicGroupsNextOffset = null;
+    publicGroupsQuery = query;
     setMessage(publicGroupSearchMessage, "در حال جست‌وجوی گروه‌های عمومی…");
     publicGroupResults.replaceChildren();
     try {
       const { response, result } = await apiRequest(
-        "/api/v1/groups/discover?q=" + encodeURIComponent(query),
+        "/api/v1/groups/discover?q=" + encodeURIComponent(query) + "&offset=0",
         { method: "GET" }
       );
-      if (!response.ok || !result.ok || !Array.isArray(result.groups)) {
+      if (!response.ok || !result.ok || !Array.isArray(result.groups) ||
+          !(result.nextOffset === null || Number.isSafeInteger(result.nextOffset))) {
         setMessage(publicGroupSearchMessage,
           response.status === 503
             ? "سرویس جست‌وجوی گروه‌ها فعلاً در دسترس نیست."
@@ -612,10 +623,36 @@
         return;
       }
       renderPublicGroups(result.groups);
+      publicGroupsNextOffset = result.nextOffset;
+      loadMorePublicGroupsButton.hidden = publicGroupsNextOffset === null;
     } catch {
       setMessage(publicGroupSearchMessage, "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید.");
     } finally {
       publicGroupSearchButton.disabled = false;
+    }
+  }
+
+  async function loadMorePublicGroups() {
+    if (publicGroupsNextOffset === null || loadMorePublicGroupsButton.disabled || !apiBase) return;
+    const offset = publicGroupsNextOffset;
+    loadMorePublicGroupsButton.disabled = true;
+    setMessage(publicGroupSearchMessage, "در حال دریافت گروه‌های بیشتر…");
+    try {
+      const path = "/api/v1/groups/discover?q=" + encodeURIComponent(publicGroupsQuery) +
+        "&offset=" + encodeURIComponent(String(offset));
+      const { response, result } = await apiRequest(path, { method: "GET" });
+      if (!response.ok || !result.ok || !Array.isArray(result.groups) ||
+          !(result.nextOffset === null || Number.isSafeInteger(result.nextOffset))) {
+        setMessage(publicGroupSearchMessage, "دریافت گروه‌های بیشتر انجام نشد؛ دوباره تلاش کنید.");
+        return;
+      }
+      renderPublicGroups(result.groups, true);
+      publicGroupsNextOffset = result.nextOffset;
+      loadMorePublicGroupsButton.hidden = publicGroupsNextOffset === null;
+    } catch {
+      setMessage(publicGroupSearchMessage, "ارتباط با سرور برقرار نشد؛ دوباره تلاش کنید.");
+    } finally {
+      loadMorePublicGroupsButton.disabled = false;
     }
   }
 
@@ -1149,6 +1186,7 @@
   deleteAccountButton.addEventListener("click", deleteAccount);
   form.addEventListener("submit", createGroup);
   publicGroupSearchForm.addEventListener("submit", searchPublicGroups);
+  loadMorePublicGroupsButton.addEventListener("click", loadMorePublicGroups);
   inviteAcceptForm.addEventListener("submit", acceptInvite);
   membershipRequestForm.addEventListener("submit", sendMembershipRequest);
   loadMembersForm.addEventListener("submit", loadGroupMembers);

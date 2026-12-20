@@ -144,17 +144,19 @@ const server = http.createServer(async (request, response) => {
     if (request.method !== "GET") {
       return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
     }
+    const url = new URL(request.url || "/", "http://localhost");
+    const query = url.searchParams.get("q") || "";
+    const offset = getMemberListOffset(request);
+    if (url.searchParams.getAll("q").length > 1 || query.length > 60 ||
+        url.searchParams.getAll("offset").length > 1 || offset === null) {
+      return sendJson(response, 400, { ok: false, error: "invalid_group_search" });
+    }
     if (!databasePool) {
       return sendJson(response, 503, { ok: false, error: "database_not_configured" });
     }
-    const url = new URL(request.url || "/", "http://localhost");
-    const query = url.searchParams.get("q") || "";
-    if (url.searchParams.getAll("q").length > 1 || query.length > 60) {
-      return sendJson(response, 400, { ok: false, error: "invalid_group_search" });
-    }
     try {
-      const groups = await listDiscoverableGroups(databasePool, { query, limit: 20 });
-      return sendJson(response, 200, { ok: true, groups });
+      const page = await listDiscoverableGroups(databasePool, { query, limit: 20, offset });
+      return sendJson(response, 200, { ok: true, ...page });
     } catch (error) {
       if (error instanceof GroupPersistenceError && error.code === "invalid_group_search") {
         return sendJson(response, 400, { ok: false, error: error.code });

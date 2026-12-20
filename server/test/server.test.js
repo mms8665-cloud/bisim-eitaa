@@ -487,3 +487,10 @@ test("removed and banned member list endpoints reject malformed pagination befor
     assert.deepEqual(await response.json(), { ok: false, error: "invalid_member_list_pagination" });
   }
 });
+
+test("public group discovery rejects malformed pagination before checking database readiness", async () => {
+  const response = await fetch(`${baseUrl}/api/v1/groups/discover?offset=invalid`);
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error, "invalid_group_search");
+});

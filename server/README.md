@@ -35,7 +35,7 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 
 ### Groups and membership
 
-- `GET /api/v1/groups/discover?q=<text>`: lists at most 20 active public groups; optional name search is limited to 60 characters. Private and approval-only groups are excluded, and member identities are never returned.
+- `GET /api/v1/groups/discover?q=<text>&offset=<number>`: lists active public groups in pages of 20; optional name search is limited to 60 characters and `offset` defaults to 0 and is bounded to 100,000. Private and approval-only groups are excluded, and member identities are never returned.
 - `GET /api/v1/groups/mine`: returns the non-deleted group currently owned by the authenticated account, or `null`. This follows current ownership after a transfer, not original creation.
 - `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Accepts only `name`, `category`, and `visibility`; the owner membership and group record are committed in one transaction.
 - `GET /api/v1/groups/:groupId/members`: returns the active roster to an authenticated active member.
@@ -47,7 +47,7 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 - `GET /api/v1/groups/:groupId/removed-members?offset=<number>`: lists removed accounts to active owners and deputies in pages of 50; `offset` defaults to 0 and is bounded to 100,000.
 - `GET /api/v1/groups/:groupId/banned-members?offset=<number>`: lists banned accounts to the active group owner only in pages of 50; `offset` defaults to 0 and is bounded to 100,000.
 
-Member-list endpoints and the pending-request endpoint return `nextOffset` when another page is available, otherwise `null`. The UI loads later pages only when requested.
+Group discovery, member-list endpoints, and the pending-request endpoint return `nextOffset` when another page is available, otherwise `null`. The UI loads later pages only when requested.
 
 ### Invitations
 

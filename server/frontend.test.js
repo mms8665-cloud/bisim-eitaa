@@ -64,11 +64,16 @@ test("frontend HTML does not reintroduce inline scripts, handlers, or styles", (
 test("public group discovery UI exposes search and membership handoff controls", () => {
   for (const id of [
     "public-group-discovery", "public-group-search-form", "public-group-search",
-    "public-group-search-button", "public-group-search-message", "public-group-results"
+    "public-group-search-button", "public-group-search-message", "public-group-results",
+    "load-more-public-groups-button"
   ]) {
     assert.ok(html.includes('id="' + id + '"'), "missing discovery UI element: " + id);
   }
   assert.ok(app.includes('"/api/v1/groups/discover?q="'));
+  assert.ok(app.includes("loadMorePublicGroupsButton.addEventListener"));
+  assert.ok(app.includes('"&offset="'));
+  assert.ok(app.includes("publicGroupsNextOffset = result.nextOffset"));
+  assert.ok(app.includes("renderPublicGroups(result.groups, true)"));
   assert.ok(app.includes("requestGroupIdInput.value = group.id"));
   assert.ok(app.includes('document.createElement("article")'));
   assert.ok(app.includes("title.textContent = group.name"));
