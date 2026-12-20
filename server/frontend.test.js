@@ -88,6 +88,13 @@ test("native Eitaa BackButton is hidden on the root screen without forcing app c
   assert.equal(app.includes("webApp.close()"), false);
 });
 
+test("invitation start parameters are consumed only from the verified authentication response", () => {
+  assert.match(app, /result\.startParam/);
+  assert.match(app, /inviteTokenInput\.value = result\.startParam/);
+  assert.match(app, /\^\[A-Za-z0-9_-\]\{43\}\$/);
+  assert.ok(app.includes("کد دعوت از پیوند برنامک دریافت شد"));
+});
+
 test("first-login welcome panel is hidden by default and safely toggled by authenticated server result", () => {
   assert.match(html, /id="welcome-message"[^>]*hidden/);
   assert.match(html, /سلام! خوش اومدی به بیسیم ایتا/);

@@ -54,7 +54,7 @@ Group discovery, member-list endpoints, and the pending-request endpoint return 
 - `POST /api/v1/groups/:groupId/invites`: issues a seven-day, single-use invitation for one specified Eitaa account. Only active owners and deputies can issue invitations.
 - `POST /api/v1/invites/accept`: accepts an invitation for the authenticated Eitaa account only. Wrong-account, expired, used, banned, and full-group cases are rejected.
 
-Invitation tokens are random 256-bit values. The raw token is returned once for copying; only its SHA-256 hash is stored. Creating a replacement invitation invalidates prior unused invitations for the same account and group.
+Invitation tokens are random 256-bit values. The raw token is returned once for copying; only its SHA-256 hash is stored. Creating a replacement invitation invalidates prior unused invitations for the same account and group. After Eitaa signs the launch data, the API forwards a valid signed `start_param` to the client and the UI fills the invitation field without auto-accepting it. This is only the receiving side: the repository does not yet generate an Eitaa launch/deep link, because its exact supported URL format has not been verified.
 
 ## Private environment configuration
 
@@ -83,6 +83,6 @@ GitHub Actions runs syntax checks and the backend test suite on Node.js 24 and 2
 
 Implemented backend areas include Eitaa launch-data validation, persistent sessions, group creation, member roster, invitations, join requests, member removal/ban controls, deputy assignment, ownership transfer, leaving, removed/banned member lists, paginated pending membership requests, and audit events.
 
-Not yet implemented: Eitaa deep-link delivery for invitation tokens and realtime push-to-talk audio. These capabilities must not be presented as available until implemented and tested.
+Not yet implemented: generation and delivery of Eitaa deep links for invitation tokens, and realtime push-to-talk audio. Signed `start_param` reception and manual token entry are implemented, but no unverified Eitaa URL format is constructed.
 
 No production PostgreSQL instance is provisioned by this repository or by the CI workflow. Provisioning a hosted database is a separate deployment decision with separate billing.

@@ -15,12 +15,13 @@ function createTestEitaaUserId() {
   return String(crypto.randomBytes(6).readUIntBE(0, 6) + 1);
 }
 
-function createSignedInitData(user) {
+function createSignedInitData(user, startParam = null) {
   const fields = new URLSearchParams({
     auth_date: String(Math.floor(Date.now() / 1000)),
     user: JSON.stringify(user),
     query_id: "http-integration-query"
   });
+  if (startParam !== null) fields.set("start_param", startParam);
   const pairs = [...fields.entries()]
     .sort(([keyA], [keyB]) => keyA < keyB ? -1 : keyA > keyB ? 1 : 0)
     .map(([key, value]) => `${key}=${value}`);
@@ -86,16 +87,19 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
     }
     assert.equal(ready, true, "HTTP integration server should become database-ready");
 
-    await t.test("valid signed Eitaa initData creates a persistent session", async () => {
+    await t.test("valid signed Eitaa initData creates a session and forwards a verified invitation start parameter", async () => {
+      const inviteStartParam = "I".repeat(43);
       const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ initData: createSignedInitData(user) })
+        body: JSON.stringify({ initData: createSignedInitData(user, inviteStartParam) })
       });
       assert.equal(response.status, 200);
       const body = await response.json();
       assert.equal(body.ok, true);
       assert.equal(body.authenticated, true);
+      assert.equal(body.startParam, inviteStartParam,
+        "only the signed invitation start parameter should be forwarded to the client");
       assert.equal(body.isNewUser, true, "the first account login should be identified exactly once");
       assert.deepEqual(body.user, {
         id: userId,
