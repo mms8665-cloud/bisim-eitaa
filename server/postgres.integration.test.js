@@ -397,13 +397,47 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
       new_owner_role: "owner"
     });
 
+    await assert.rejects(
+      manageGroupMember(pool, {
+        groupId, authenticatedUser: { id: ownerId },
+        targetEitaaUserId: secondDeputyId, action: "transfer_owner"
+      }),
+      error => error instanceof MemberManagementError &&
+        error.code === "owner_only_action"
+    );
+    await assert.rejects(
+      manageGroupMember(pool, {
+        groupId, authenticatedUser: { id: ownerId },
+        targetEitaaUserId: secondDeputyId, action: "demote_deputy"
+      }),
+      error => error instanceof MemberManagementError &&
+        error.code === "owner_only_action"
+    );
+
+    const newOwnerDemotion = await manageGroupMember(pool, {
+      groupId, authenticatedUser: { id: deputyId },
+      targetEitaaUserId: secondDeputyId, action: "demote_deputy"
+    });
+    assert.equal(newOwnerDemotion.completed, true);
+    const newOwnerPromotion = await manageGroupMember(pool, {
+      groupId, authenticatedUser: { id: deputyId },
+      targetEitaaUserId: secondDeputyId, action: "promote_deputy"
+    });
+    assert.equal(newOwnerPromotion.completed, true);
+    const secondDeputyAfterRoundTrip = await pool.query(
+      "SELECT role, status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, secondDeputyId]
+    );
+    assert.deepEqual(secondDeputyAfterRoundTrip.rows[0], { role: "deputy", status: "active" });
+
     const events = await pool.query(
       "SELECT event_type FROM group_audit_log WHERE group_id = $1 ORDER BY id",
       [groupId]
     );
     assert.deepEqual(events.rows.map(row => row.event_type), [
       "member_promote_deputy", "member_promote_deputy", "member_demote_deputy",
-      "member_ban", "member_unban", "member_transfer_owner"
+      "member_ban", "member_unban", "member_transfer_owner",
+      "member_demote_deputy", "member_promote_deputy"
     ]);
   } finally {
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
