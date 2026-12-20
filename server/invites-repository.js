@@ -115,13 +115,6 @@ export async function createGroupInvite(pool, input, options = {}) {
       throw new GroupInviteError("already_member");
     }
 
-    await client.query(
-      `INSERT INTO users (eitaa_user_id)
-       VALUES ($1)
-       ON CONFLICT (eitaa_user_id) DO NOTHING`,
-      [invitedUserId]
-    );
-
     // A replacement invitation invalidates all earlier unused links for this target.
     await client.query(
       `DELETE FROM group_invites

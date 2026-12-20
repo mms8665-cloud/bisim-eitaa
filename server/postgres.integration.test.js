@@ -114,8 +114,8 @@ test("PostgreSQL integration: account-bound, hashed, single-use invitations", { 
   try {
     await runMigrations(pool);
     await pool.query(
-      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Invite Owner'), ($2, 'Invite Target'), ($3, 'Other Account')",
-      [ownerId, invitedId, otherId]
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Invite Owner'), ($2, 'Other Account')",
+      [ownerId, otherId]
     );
     await pool.query(
       `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
@@ -134,6 +134,12 @@ test("PostgreSQL integration: account-bound, hashed, single-use invitations", { 
     }, { tokenFactory: () => token });
     assert.equal(invite.token, token);
     assert.equal(invite.invitedEitaaUserId, invitedId);
+    const targetBeforeLogin = await pool.query(
+      "SELECT eitaa_user_id FROM users WHERE eitaa_user_id = $1",
+      [invitedId]
+    );
+    assert.equal(targetBeforeLogin.rowCount, 0,
+      "creating an invitation must not create a placeholder user");
 
     const stored = await pool.query(
       "SELECT token_hash, invited_eitaa_user_id, used_at FROM group_invites WHERE id = $1",
@@ -152,6 +158,11 @@ test("PostgreSQL integration: account-bound, hashed, single-use invitations", { 
       error => error instanceof GroupInviteError && error.code === "invite_wrong_account"
     );
 
+    // Simulate the account row created by a successful verified Eitaa sign-in.
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Invite Target')",
+      [invitedId]
+    );
     const accepted = await acceptGroupInvite(pool, {
       token,
       authenticatedUser: { id: invitedId }

@@ -98,6 +98,7 @@ test("creates a seven-day invitation bound to the exact target account and store
   assert.equal(insert.values[2], TOKEN_HASH);
   assert.equal(insert.values.includes(TOKEN), false);
   assert.ok(pool.calls.some((call) => call.sql.startsWith("DELETE FROM group_invites")));
+  assert.equal(pool.calls.some((call) => call.sql.startsWith("INSERT INTO users")), false);
   assert.ok(pool.calls.some((call) => call.sql === "COMMIT"));
   assert.equal(pool.calls.at(-1).sql, "RELEASE");
 });

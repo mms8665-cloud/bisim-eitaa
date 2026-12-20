@@ -1,12 +1,13 @@
 # Database design
 
-The PostgreSQL schema is created by five ordered migrations:
+The PostgreSQL schema is created by six ordered migrations:
 
 1. `migrations/001_initial_schema.sql`: users, groups, memberships, invitations and audit log.
 2. `migrations/002_user_sessions.sql`: persistent login sessions.
 3. `migrations/003_membership_requests.sql`: approval-based membership requests.
 4. `migrations/004_one_non_deleted_group_per_owner.sql`: one non-deleted group per current owner.
 5. `migrations/005_account_deletion.sql`: nullable historical creator/decision references and `ON DELETE SET NULL` relationships required for account deletion.
+6. `migrations/006_invites_without_placeholder_users.sql`: removes the invitee foreign key so issuing an invitation does not create a placeholder user account.
 
 ## Scope
 
@@ -14,7 +15,7 @@ The initial migration defines:
 - `users`: Eitaa account identifiers stored as text to avoid numeric precision/overflow issues.
 - `groups`: group identity, creator, current owner, category, visibility, capacity and lifecycle state.
 - `group_memberships`: each user's role and membership state in a group.
-- `group_invites`: single-account invitations; only a SHA-256 token hash is stored.
+- `group_invites`: single-account invitations; only a SHA-256 token hash is stored. The invitee's Eitaa ID is retained as the invitation target without creating a user row or requiring that the account has previously signed in.
 - `group_audit_log`: an append-oriented record of administrative events.
 
 The session migration defines `user_sessions`. It stores a SHA-256 hash of each opaque bearer token, the associated Eitaa account, creation/expiry timestamps, and an optional revocation timestamp. Raw bearer tokens are never stored.
