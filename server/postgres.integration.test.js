@@ -317,6 +317,23 @@ test("PostgreSQL integration: owner/deputy permissions, bans, and ownership tran
         error.code === "deputy_cannot_manage_manager"
     );
 
+    await assert.rejects(
+      manageGroupMember(pool, {
+        groupId, authenticatedUser: { id: deputyId },
+        targetEitaaUserId: secondDeputyId, action: "remove"
+      }),
+      error => error instanceof MemberManagementError &&
+        error.code === "deputy_cannot_manage_manager"
+    );
+    await assert.rejects(
+      manageGroupMember(pool, {
+        groupId, authenticatedUser: { id: deputyId },
+        targetEitaaUserId: ownerId, action: "remove"
+      }),
+      error => error instanceof MemberManagementError &&
+        error.code === "cannot_manage_group_owner"
+    );
+
     const banned = await manageGroupMember(pool, {
       groupId, authenticatedUser: { id: deputyId },
       targetEitaaUserId: ordinaryId, action: "ban"
