@@ -31,6 +31,7 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 - `POST /api/v1/auth/eitaa`: validates signed Eitaa `initData`, creates a seven-day session, and returns its bearer token once.
 - `GET /api/v1/me`: returns the identity for a valid session.
 - `POST /api/v1/auth/logout`: revokes the presented session.
+- `POST /api/v1/me/delete`: permanently deletes the authenticated account and its owned groups. Requires the exact JSON body `{ "confirm": true }`; the account identity is always taken from the verified bearer session. This operation is irreversible.
 
 ### Groups and membership
 
@@ -70,6 +71,7 @@ The Eitaa verifier uses the documented HMAC-SHA256 validation procedure. It reje
 - Never log or expose the full `initData` string or bearer session token.
 - The browser keeps the bearer token in memory only; it must not place it in URLs, browser storage, page markup, or logs.
 - The API enforces the one-group-per-account rule with a database uniqueness constraint.
+- Account deletion runs in one PostgreSQL transaction, removes owned groups and account-linked records, anonymizes retained historical references, and invalidates sessions through the user foreign key cascade.
 - Membership-changing operations use a group row lock to serialize capacity, role, and deputy-limit decisions.
 - Configure `ALLOWED_ORIGINS` to the exact production frontend origin.
 
