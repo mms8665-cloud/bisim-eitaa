@@ -445,3 +445,102 @@ test("PostgreSQL integration: hashed, expiring, revocable user sessions", { skip
     await pool.end();
   }
 });
+
+test("PostgreSQL integration: owner removal invalidates invitations and pending requests", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({
+    databaseUrl: process.env.DATABASE_URL,
+    sslMode: process.env.DATABASE_SSL || "disable"
+  });
+  assert.ok(pool, "PostgreSQL pool should be configured");
+  const groupId = randomUUID();
+  const ownerId = `it-remove-owner-${randomUUID()}`;
+  const targetId = `it-remove-target-${randomUUID()}`;
+  const inviteId = randomUUID();
+  const inviteTokenHash = createHash("sha256").update(randomBytes(32)).digest("hex");
+
+  try {
+    await runMigrations(pool);
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Removal Owner'), ($2, 'Removal Target')",
+      [ownerId, targetId]
+    );
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
+       VALUES ($1, 'Removal integration group', 'factory', 'private', $2, $2)`,
+      [groupId, ownerId]
+    );
+    await pool.query(
+      `INSERT INTO group_memberships (group_id, eitaa_user_id, role, status)
+       VALUES ($1, $2, 'owner', 'active'), ($1, $3, 'member', 'active')`,
+      [groupId, ownerId, targetId]
+    );
+    await pool.query(
+      `INSERT INTO group_invites
+       (id, group_id, token_hash, invited_eitaa_user_id, created_by, expires_at)
+       VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '7 days')`,
+      [inviteId, groupId, inviteTokenHash, targetId, ownerId]
+    );
+    const request = await pool.query(
+      "INSERT INTO group_membership_requests (group_id, eitaa_user_id) VALUES ($1, $2) RETURNING id",
+      [groupId, targetId]
+    );
+
+    const { manageGroupMember } = await import("./member-management-repository.js");
+    const removed = await manageGroupMember(pool, {
+      groupId,
+      authenticatedUser: { id: ownerId },
+      targetEitaaUserId: targetId,
+      action: "remove"
+    });
+    assert.deepEqual(removed, {
+      groupId, targetEitaaUserId: targetId, action: "remove", completed: true
+    });
+
+    const membership = await pool.query(
+      "SELECT role, status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, targetId]
+    );
+    assert.deepEqual(membership.rows[0], { role: "member", status: "removed" });
+
+    const activeRoster = await listActiveGroupMembers(pool, {
+      groupId, authenticatedUser: { id: ownerId }
+    });
+    assert.equal(activeRoster.activeMembers, 1);
+    assert.equal(activeRoster.members.some(member => member.eitaaUserId === targetId), false);
+
+    const removedRoster = await listRemovedGroupMembers(pool, {
+      groupId, authenticatedUser: { id: ownerId }
+    });
+    assert.deepEqual(removedRoster.members.map(member => member.eitaaUserId), [targetId]);
+
+    const invite = await pool.query(
+      "SELECT used_at FROM group_invites WHERE id = $1",
+      [inviteId]
+    );
+    assert.ok(invite.rows[0].used_at, "removal must invalidate unused invitations");
+
+    const requestState = await pool.query(
+      "SELECT status, decided_by, decided_at FROM group_membership_requests WHERE id = $1",
+      [request.rows[0].id]
+    );
+    assert.equal(requestState.rows[0].status, "rejected");
+    assert.equal(requestState.rows[0].decided_by, ownerId);
+    assert.ok(requestState.rows[0].decided_at);
+
+    const audit = await pool.query(
+      "SELECT event_type, actor_eitaa_user_id, details FROM group_audit_log WHERE group_id = $1",
+      [groupId]
+    );
+    assert.equal(audit.rows.length, 1);
+    assert.equal(audit.rows[0].event_type, "member_remove");
+    assert.equal(audit.rows[0].actor_eitaa_user_id, ownerId);
+    assert.deepEqual(audit.rows[0].details, { targetEitaaUserId: targetId });
+  } finally {
+    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query(
+      "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
+      [[ownerId, targetId]]
+    ).catch(() => {});
+    await pool.end();
+  }
+});
