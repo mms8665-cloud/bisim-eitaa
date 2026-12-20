@@ -124,15 +124,15 @@ export async function createGroupInDatabase(pool, input) {
 
   try {
     await client.query("BEGIN");
-    await client.query(
-      `INSERT INTO users (eitaa_user_id, first_name, username)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (eitaa_user_id) DO UPDATE
-       SET first_name = EXCLUDED.first_name,
-           username = EXCLUDED.username,
-           updated_at = NOW()`,
+    const updatedUser = await client.query(
+      `UPDATE users
+       SET first_name = $2, username = $3, updated_at = NOW()
+       WHERE eitaa_user_id = $1`,
       [user.id, user.firstName, user.username]
     );
+    if (updatedUser.rowCount !== 1) {
+      throw new GroupPersistenceError("authenticated_user_not_found");
+    }
 
     const inserted = await client.query(
       `INSERT INTO groups
