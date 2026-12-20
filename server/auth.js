@@ -44,7 +44,10 @@ export function validateEitaaInitData(initData, appToken, nowMs = Date.now()) {
     return { valid: false, error: "invalid_user_data" };
   }
   if (!user || typeof user !== "object" || Array.isArray(user) ||
-      !(typeof user.id === "string" || Number.isSafeInteger(user.id))) {
+      !(typeof user.id === "string" || Number.isSafeInteger(user.id)) ||
+      String(user.id).length < 1 || String(user.id).length > 128 ||
+      (typeof user.first_name === "string" && user.first_name.length > 128) ||
+      (typeof user.username === "string" && user.username.length > 64)) {
     return { valid: false, error: "invalid_user_data" };
   }
 
