@@ -173,10 +173,12 @@ The repository now includes a database-backed worker module in `server/group-aud
 - Treats ambiguous results and exceptions as retryable, with bounded exponential backoff.
 - Uses the claim token for completion/retry updates so an old worker cannot overwrite a newer claim.
 
-The worker is currently a tested processing module, **not a running background service**. It is not scheduled or started by the API, and no LiveKit adapter is connected. The worker therefore does not currently revoke real participants. Before it can run in production, the project still needs a supervised worker process, health/alerting, graceful shutdown and timeout handling, and an adapter pinned and tested against the exact self-hosted LiveKit version. The adapter must verify the remote participant's publishing permission is revoked; a timeout or ambiguous response must remain retryable.
+A supervised execution loop is now present in `server/group-audio-revocation-runner.js`. It repeatedly processes bounded batches, waits between empty polls, reports database/worker errors without a tight retry loop, and stops on an `AbortSignal`. On shutdown it waits for the current batch to settle. The adapter is responsible for enforcing a finite network timeout so shutdown cannot wait forever on a remote request.
 
-PostgreSQL integration tests cover concurrent claims, claim-token protection, confirmed completion, and retry scheduling. The worker's existence does not authorize adding audio endpoints or client microphone flow.
+The runner remains an injectable library module, **not a started production service**: there is no CLI entry point, supervisor configuration, health/alerting integration, or LiveKit adapter. It is deliberately not wired into the API or Docker startup. No real participant is currently revoked. The adapter must be pinned and tested against the exact self-hosted LiveKit version and must verify that publishing permission is actually revoked; timeouts and ambiguous responses remain retryable.
+
+Tests cover concurrent claims, claim-token protection, confirmed completion, retry scheduling, idle polling, database-error recovery, draining an active batch during shutdown, and argument validation. The runner's existence does not authorize adding audio endpoints or client microphone flow.
 
 ## Current status
 
-The repository contains PostgreSQL floor-lease and durable-revocation groundwork plus a tested worker-processing module, but no running worker service, LiveKit adapter/service, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
+The repository contains PostgreSQL floor-lease and durable-revocation groundwork, a tested batch processor, and a tested injectable worker loop. It still has no started worker service, LiveKit adapter/service, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
