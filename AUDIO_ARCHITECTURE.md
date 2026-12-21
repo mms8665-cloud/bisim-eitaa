@@ -1,0 +1,105 @@
+# Realtime audio architecture (pre-implementation)
+
+## Decision
+
+Use **LiveKit self-hosted as the WebRTC Selective Forwarding Unit (SFU)** for the first realtime-audio implementation. Keep the existing Node.js API as the authority for Eitaa authentication, group membership, group lifecycle, and push-to-talk floor control. Do not relay encoded audio through the existing JSON HTTP API or build a peer-to-peer mesh.
+
+This is an architecture decision, not an implementation claim. No LiveKit service, audio endpoint, client SDK, or microphone flow is deployed by this document.
+
+## Why an SFU
+
+The current product permits up to 50 active members in a group. A peer-to-peer mesh would make each participant maintain separate media connections to other participants. An SFU instead receives a participant's media once and forwards it to subscribed participants without mixing/transcoding, which is a better fit for group audio and keeps media transport separate from application business logic.
+
+LiveKit is preferred over a custom mediasoup integration for the first version because it provides a complete self-hostable WebRTC server, client/server SDKs, room management, and participant-permission APIs. mediasoup remains a valid lower-level alternative, but its documentation describes it as a signaling-agnostic media layer; the application would need to implement more of the surrounding signaling and lifecycle system.
+
+References:
+- https://mediasoup.org/documentation/overview/
+- https://docs.livekit.io/reference/internals/livekit-sfu/
+- https://github.com/livekit/livekit
+
+## Proposed component boundaries
+
+1. **Eitaa mini-app frontend**
+   - Uses the LiveKit JavaScript client SDK to join the audio room and publish/subscribe to microphone audio.
+   - Requests microphone access only after an explicit user action.
+   - Keeps the push-to-talk button state synchronized with server responses and LiveKit participant-permission events.
+   - Does not receive or store the LiveKit API secret.
+
+2. **Existing Node.js API**
+   - Verifies the existing Eitaa-backed application session.
+   - Checks that the group is active and the requesting account has an active membership.
+   - Issues short-lived LiveKit room-join tokens using server-only credentials.
+   - Is the only authority that grants or releases the push-to-talk floor.
+   - Uses opaque participant identities in LiveKit rather than Eitaa IDs, phone numbers, or real names.
+
+3. **LiveKit SFU**
+   - Uses one room per active application group; the room name is derived from the internal group UUID.
+   - Carries audio media over WebRTC, not through the Node.js JSON endpoints.
+   - Starts with audio only: no camera, recording, transcription, or AI processing in the first milestone.
+
+4. **PostgreSQL**
+   - Remains the durable source of truth for group and membership authorization.
+   - Stores the push-to-talk floor lease so multiple API processes cannot independently grant the floor to different people.
+   - The floor lease must be group-scoped, expire automatically, and be released on explicit stop, membership loss, or confirmed disconnect/timeout.
+
+## Push-to-talk authorization contract
+
+The intended behavior is one active speaker per group at a time:
+
+- A newly joined participant can subscribe to group audio but cannot publish microphone audio.
+- On press, the API re-checks the user's active session, active group, and active membership, then atomically attempts to acquire that group's floor lease.
+- Only the lease holder may be granted microphone publishing permission by the LiveKit server API. The client-side button alone is never an authorization control.
+- On release, timeout, disconnect, or loss of membership, the API revokes microphone publishing permission and releases the lease.
+- If the LiveKit permission update fails, the API must not report that the floor was granted. Failure handling must avoid leaving a stale lease or two apparent speakers.
+- The lease needs a bounded expiry/heartbeat strategy so a crashed client cannot hold the floor indefinitely.
+- Simultaneous press requests must be covered by PostgreSQL concurrency tests; exactly one request may win.
+
+**Self-hosted token caveat:** LiveKit documents that on self-hosted deployments, updating permissions or removing a participant does not invalidate that participant's existing token for future reconnection. Short token lifetimes and a tested reconnect policy are therefore required. Before production, explicitly test that a released or removed speaker cannot reconnect and publish using an old token. Do not treat the LiveKit Cloud token-revocation behavior as available on a self-hosted server.
+
+References:
+- https://docs.livekit.io/frontends/reference/tokens-grants/
+- https://docs.livekit.io/reference/other/roomservice-api/
+
+## Hosting and network prerequisites
+
+Self-hosted WebRTC requires more than the HTTPS API port. Before selecting or paying for a host, obtain written confirmation that it supports:
+
+- A stable public IPv4 address and a domain with valid TLS certificates.
+- Inbound UDP for WebRTC media. LiveKit's default documented range is UDP 50000-60000; a configured UDP-multiplexed port is an alternative that must be tested.
+- WebRTC-over-TCP fallback (default TCP 7881).
+- TURN when restrictive client networks prevent direct ICE connectivity. LiveKit documents TURN/UDP 3478 and TURN/TLS; without a load balancer, TURN/TLS may need to use public TCP 443.
+- Firewall/security-group rules for every selected media and TURN port.
+
+The signaling/WebSocket endpoint must be exposed through HTTPS/WSS with a valid trusted certificate. A reverse proxy can terminate TLS and forward signaling to the LiveKit service; ordinary HTTP reverse-proxying does not replace the UDP media path.
+
+LiveKit recommends Redis for production deployments and notes that media capacity depends on CPU and bandwidth. The previously considered 2-vCPU/4-GB plan must **not** be assumed to support 50 simultaneous participants until an audio-only load test is run. The provider's shared 10-Gbps port description alone is not a capacity guarantee.
+
+References:
+- https://docs.livekit.io/transport/self-hosting/deployment/
+- https://docs.livekit.io/transport/self-hosting/ports-firewall/
+- https://docs.livekit.io/transport/self-hosting/vm/
+
+## Required validation before release
+
+1. Verify microphone permission and WebRTC support inside the actual Eitaa Android mini-app WebView. Browser support in general is not proof that the Eitaa client grants the required permission.
+2. Verify room join/leave, audio subscription, mute state, and reconnect behavior on supported Android devices.
+3. Test one speaker with 2, 10, and 50 connected group members; measure server CPU, memory, network egress, latency, and monthly data usage.
+4. Test two or more simultaneous push-to-talk requests and prove only one obtains the floor.
+5. Test release, app crash, network loss, device sleep, account logout, ban/removal, and group suspension while a participant is speaking.
+6. Test UDP-blocked networks and the configured TCP/TURN fallback.
+7. Verify old-token reconnect behavior against the exact self-hosted LiveKit version selected for deployment.
+8. Verify that API logs, LiveKit room names, participant identities, and metadata do not expose Eitaa identifiers or secrets.
+
+## Deferred until the host and domain are known
+
+- LiveKit version pinning and production configuration.
+- API key/secret storage and rotation.
+- Public signaling and TURN DNS names, TLS certificates, and firewall rules.
+- Redis topology and backup/restore plan.
+- Exact UDP range or UDP-multiplexing choice.
+- Final token TTL and the self-hosted reconnect mitigation.
+- Eitaa WebView microphone permission behavior.
+
+## Current status
+
+The repository currently contains no realtime-audio implementation. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. This document records the proposed architecture and pre-deployment checks only; it does not change runtime behavior or imply that voice calling is available.
