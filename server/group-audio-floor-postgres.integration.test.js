@@ -38,7 +38,24 @@ test("PostgreSQL audio floor serializes simultaneous speakers and releases on me
       { groupId, released: true });
 
     const nextId = lease.holderEitaaUserId === firstId ? secondId : firstId;
+    const expiringLease = await claimGroupAudioFloor(pool, {
+      groupId, authenticatedUser: { id: lease.holderEitaaUserId }
+    });
+    await pool.query(
+      "UPDATE group_audio_floors SET expires_at = NOW() - INTERVAL '1 second' WHERE group_id = $1",
+      [groupId]
+    );
     const nextLease = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: nextId } });
+    await assert.rejects(
+      renewGroupAudioFloor(pool, {
+        groupId, authenticatedUser: { id: lease.holderEitaaUserId }, leaseId: expiringLease.leaseId
+      }),
+      error => error instanceof GroupAudioFloorError && error.code === "floor_lease_not_found"
+    );
+    assert.deepEqual(await releaseGroupAudioFloor(pool, {
+      groupId, authenticatedUser: { id: lease.holderEitaaUserId }, leaseId: expiringLease.leaseId
+    }), { groupId, released: false });
+
     await pool.query("DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2", [groupId, nextId]);
     let floor = await pool.query("SELECT group_id FROM group_audio_floors WHERE group_id = $1", [groupId]);
     assert.equal(floor.rowCount, 0, "deleting a membership must cascade its floor lease");
