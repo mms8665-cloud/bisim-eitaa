@@ -11,7 +11,7 @@
     "start": "node server.js",
     "migrate": "node migrate.js",
     "maintenance": "node run-maintenance.js",
-    "check": "node --check server.js && node --check database.js && node --check sessions-repository.js && node --check account-deletion-repository.js && node --check groups.js && node --check groups-repository.js && node --check group-members-repository.js && node --check group-audio-floor-repository.js && node --check group-audio-revocation-worker.js && node --check member-management-repository.js && node --check invites-repository.js && node --check membership-requests-repository.js && node --check maintenance.js && node --check run-maintenance.js && node --check migrations-runner.js && node --check migrate.js",
+    "check": "node --check server.js && node --check database.js && node --check sessions-repository.js && node --check account-deletion-repository.js && node --check groups.js && node --check groups-repository.js && node --check group-members-repository.js && node --check group-audio-floor-repository.js && node --check group-audio-revocation-worker.js && node --check group-audio-revocation-runner.js && node --check group-audio-revocation-runner.test.js && node --check member-management-repository.js && node --check invites-repository.js && node --check membership-requests-repository.js && node --check maintenance.js && node --check run-maintenance.js && node --check migrations-runner.js && node --check migrate.js",
     "test": "node --test"
   },
   "dependencies": {
