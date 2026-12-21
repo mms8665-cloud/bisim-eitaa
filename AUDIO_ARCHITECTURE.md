@@ -114,6 +114,32 @@ References:
 - Final token TTL and the self-hosted reconnect mitigation.
 - Eitaa WebView microphone permission behavior.
 
+## Mandatory fail-closed gate before implementing audio endpoints
+
+The PostgreSQL lease is **not yet safe to connect directly to LiveKit**. The current claim implementation deletes an expired lease and permits a new member to claim the floor. That database operation does not prove that the previous LiveKit participant has stopped publishing. If the old participant still has publish permission, an expired lease alone can permit two active publishers.
+
+The LiveKit documentation confirms two separate behaviors that must be accounted for:
+
+- Updating a participant's permissions can revoke `canPublish`; revoking it automatically unpublishes that participant's published tracks. This is the required server-side control for a connected speaker.
+- For self-hosted deployments, permission updates and participant removal do **not** invalidate an existing access token for future reconnection. Token expiry affects the initial connection; LiveKit also documents token refresh during a session. Therefore, merely removing a participant or choosing a short token TTL must not be assumed to solve every stale-token/reconnect case.
+
+References checked for this gate:
+- https://docs.livekit.io/intro/basics/rooms-participants-tracks/participants/
+- https://docs.livekit.io/frontends/reference/tokens-grants/
+
+Before any claim/renew/release HTTP route or client microphone flow is added, the implementation must satisfy all of these conditions:
+
+1. Every participant initially receives an explicitly subscriber-only grant: `canPublish: false`, `canSubscribe: true`, and `canPublishData: false`. Do not rely on omitted permission fields; LiveKit documents that omitted permissions are granted by default.
+2. The backend alone changes the connected participant's `canPublish` permission. No client request or client-side state may grant publishing.
+3. An expired lease must enter a durable revocation/reconciliation state. It must not be deleted and replaced by a new speaker merely because its timestamp elapsed.
+4. The next speaker must remain blocked until the previous participant's publish permission has been successfully revoked (and any required removal/reconnect controls have been confirmed). If LiveKit is unavailable or revocation fails, the group remains without an authorized speaker; availability is sacrificed rather than risking two speakers.
+5. Revocation must be retryable after process crashes. A durable state/outbox or equivalent database-coordinated state machine is required; an in-memory promise or per-process mutex is insufficient for multiple API instances.
+6. The exact selected self-hosted LiveKit version must be tested for: permission update while connected, track unpublish, token refresh, forced disconnect, reconnect with old token, and whether a refreshed token can retain a previously granted publish permission.
+7. If the selected self-hosted version cannot prove that a released speaker cannot regain publishing permission with a stale or refreshed token, the design must add a stronger isolation/fencing mechanism before release. Do not work around this by trusting the frontend to mute itself.
+8. Membership loss, ban, leave, account deletion, group deletion, and future group suspension must all enter the same revocation/reconciliation path. Database cascades alone cannot revoke a LiveKit permission.
+
+Until these requirements are implemented and tested, keep `realtimeAudio: not_implemented`, do not expose audio-control endpoints, and do not describe push-to-talk as usable.
+
 ## Current status
 
 The repository currently contains no realtime-audio implementation. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. This document records the proposed architecture and pre-deployment checks only; it does not change runtime behavior or imply that voice calling is available.
