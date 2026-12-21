@@ -5,9 +5,10 @@ import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
 import { claimGroupAudioFloor, renewGroupAudioFloor, releaseGroupAudioFloor, GroupAudioFloorError }
   from "./group-audio-floor-repository.js";
+import { manageGroupMember, leaveGroup } from "./member-management-repository.js";
 const enabled = Boolean(process.env.DATABASE_URL);
 function newUserId() { return String(crypto.randomBytes(6).readUIntBE(0, 6) + 1); }
-test("PostgreSQL audio floor serializes simultaneous speakers and cascades membership loss", { skip: !enabled }, async () => {
+test("PostgreSQL audio floor serializes simultaneous speakers and releases on membership loss", { skip: !enabled }, async () => {
   const pool = await createDatabasePool({ databaseUrl: process.env.DATABASE_URL, sslMode: "disable" });
   const groupId = crypto.randomUUID(), ownerId = newUserId(), firstId = newUserId(), secondId = newUserId();
   try {
@@ -35,13 +36,41 @@ test("PostgreSQL audio floor serializes simultaneous speakers and cascades membe
       { groupId, released: false });
     assert.deepEqual(await releaseGroupAudioFloor(pool, { groupId, authenticatedUser: { id: lease.holderEitaaUserId }, leaseId: lease.leaseId }),
       { groupId, released: true });
+
     const nextId = lease.holderEitaaUserId === firstId ? secondId : firstId;
     const nextLease = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: nextId } });
     await pool.query("DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2", [groupId, nextId]);
-    const floor = await pool.query("SELECT group_id FROM group_audio_floors WHERE group_id = $1", [groupId]);
+    let floor = await pool.query("SELECT group_id FROM group_audio_floors WHERE group_id = $1", [groupId]);
     assert.equal(floor.rowCount, 0, "deleting a membership must cascade its floor lease");
     assert.deepEqual(await releaseGroupAudioFloor(pool, { groupId, authenticatedUser: { id: nextId }, leaseId: nextLease.leaseId }),
       { groupId, released: false });
+
+    const bannedLease = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: lease.holderEitaaUserId } });
+    await manageGroupMember(pool, {
+      groupId, targetEitaaUserId: lease.holderEitaaUserId, action: "ban",
+      authenticatedUser: { id: ownerId }
+    });
+    floor = await pool.query("SELECT group_id FROM group_audio_floors WHERE group_id = $1", [groupId]);
+    assert.equal(floor.rowCount, 0, "banning the active speaker must release the floor");
+    const banned = await pool.query("SELECT status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, lease.holderEitaaUserId]);
+    assert.equal(banned.rows[0]?.status, "banned");
+    assert.deepEqual(await releaseGroupAudioFloor(pool, {
+      groupId, authenticatedUser: { id: lease.holderEitaaUserId }, leaseId: bannedLease.leaseId
+    }), { groupId, released: false });
+
+    await pool.query("INSERT INTO group_memberships (group_id, eitaa_user_id, role, status) VALUES ($1, $2, 'member', 'active')",
+      [groupId, nextId]);
+    const leavingLease = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: nextId } });
+    await leaveGroup(pool, { groupId, authenticatedUser: { id: nextId } });
+    floor = await pool.query("SELECT group_id FROM group_audio_floors WHERE group_id = $1", [groupId]);
+    assert.equal(floor.rowCount, 0, "leaving while holding the floor must release the lease");
+    const left = await pool.query("SELECT status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, nextId]);
+    assert.equal(left.rows[0]?.status, "left");
+    assert.deepEqual(await releaseGroupAudioFloor(pool, {
+      groupId, authenticatedUser: { id: nextId }, leaseId: leavingLease.leaseId
+    }), { groupId, released: false });
   } finally {
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[ownerId, firstId, secondId]]).catch(() => {});
