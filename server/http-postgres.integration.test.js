@@ -140,6 +140,26 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
     });
 
     await t.test("group creation, lookup, and active roster work through HTTP", async () => {
+      const forgedCapacity = await fetch(`${baseUrl}/api/v1/groups`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`
+        },
+        body: JSON.stringify({
+          name: "Forged paid group",
+          category: "factory",
+          visibility: "public",
+          maxMembers: 50,
+          plan: "subscription_3_month"
+        })
+      });
+      assert.equal(forgedCapacity.status, 400);
+      assert.deepEqual(await forgedCapacity.json(), {
+        ok: false,
+        error: "invalid_group_data"
+      });
+
       const response = await fetch(`${baseUrl}/api/v1/groups`, {
         method: "POST",
         headers: {
@@ -149,9 +169,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         body: JSON.stringify({
           name: "HTTP integration group",
           category: "factory",
-          visibility: "public",
-          maxMembers: 50,
-          plan: "subscription_3_month"
+          visibility: "public"
         })
       });
       assert.equal(response.status, 201);
