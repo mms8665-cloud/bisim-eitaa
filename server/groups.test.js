@@ -18,6 +18,10 @@ const validInput = {
   visibility: "private"
 };
 
+test("free groups have a fixed maximum capacity of exactly 20 members", () => {
+  assert.equal(GROUP_LIMITS.membersPerGroup, 20);
+});
+
 test("group creation accepts the agreed initial group fields", () => {
   const result = validateGroupCreation(validInput);
   assert.equal(result.valid, true);

@@ -8,7 +8,7 @@ This is an architecture decision, not an implementation claim. No LiveKit servic
 
 ## Why an SFU
 
-The current product permits up to 50 active members in a group. A peer-to-peer mesh would make each participant maintain separate media connections to other participants. An SFU instead receives a participant's media once and forwards it to subscribed participants without mixing/transcoding, which is a better fit for group audio and keeps media transport separate from application business logic.
+Free groups are limited to 20 active members. A 50-member capacity is reserved for a future three-month paid subscription, but paid-plan activation is not implemented yet; therefore every group currently created by the API must be treated as a 20-member free group. A peer-to-peer mesh would make each participant maintain separate media connections to other participants. An SFU instead receives a participant's media once and forwards it to subscribed participants without mixing/transcoding, which is a better fit for group audio and keeps media transport separate from application business logic.
 
 LiveKit is preferred over a custom mediasoup integration for the first version because it provides a complete self-hostable WebRTC server, client/server SDKs, room management, and participant-permission APIs. mediasoup remains a valid lower-level alternative, but its documentation describes it as a signaling-agnostic media layer; the application would need to implement more of the surrounding signaling and lifecycle system.
 
@@ -72,7 +72,7 @@ Self-hosted WebRTC requires more than the HTTPS API port. Before selecting or pa
 
 The signaling/WebSocket endpoint must be exposed through HTTPS/WSS with a valid trusted certificate. A reverse proxy can terminate TLS and forward signaling to the LiveKit service; ordinary HTTP reverse-proxying does not replace the UDP media path.
 
-LiveKit recommends Redis for production deployments and notes that media capacity depends on CPU and bandwidth. The previously considered 2-vCPU/4-GB plan must **not** be assumed to support 50 simultaneous participants until an audio-only load test is run. The provider's shared 10-Gbps port description alone is not a capacity guarantee.
+LiveKit recommends Redis for production deployments and notes that media capacity depends on CPU and bandwidth. The previously considered 2-vCPU/4-GB plan must **not** be assumed to support 20 simultaneous participants in a free group, or 50 in a future paid group, until separate audio-only load tests are run. The provider's shared 10-Gbps port description alone is not a capacity guarantee.
 
 References:
 - https://docs.livekit.io/transport/self-hosting/deployment/
@@ -83,7 +83,7 @@ References:
 
 1. Verify microphone permission and WebRTC support inside the actual Eitaa Android mini-app WebView. Browser support in general is not proof that the Eitaa client grants the required permission.
 2. Verify room join/leave, audio subscription, mute state, and reconnect behavior on supported Android devices.
-3. Test one speaker with 2, 10, and 50 connected group members; measure server CPU, memory, network egress, latency, and monthly data usage.
+3. Test one speaker with 2, 10, and 20 connected members in a free group; after paid-plan activation is implemented, separately test 50 members in a paid group. Measure server CPU, memory, network egress, latency, and monthly data usage.
 4. Test two or more simultaneous push-to-talk requests and prove only one obtains the floor.
 5. Test release, app crash, network loss, device sleep, account logout, ban/removal, and group suspension while a participant is speaking.
 6. Test UDP-blocked networks and the configured TCP/TURN fallback.

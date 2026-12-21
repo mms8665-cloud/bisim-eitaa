@@ -42,6 +42,19 @@ const validInput = {
   visibility: "private"
 };
 
+test("free group capacity is fixed at 20 and cannot be overridden by client input", async () => {
+  const pool = makePool();
+  const group = await createGroupInDatabase(pool, {
+    ...validInput,
+    maxMembers: 50,
+    plan: "subscription_3_month"
+  });
+  assert.equal(group.maxMembers, 20);
+  const insert = pool.calls.find((call) => call.sql.startsWith("INSERT INTO groups"));
+  assert.ok(insert);
+  assert.equal(insert.values[5], 20);
+});
+
 test("group creation updates the existing authenticated user, group and owner membership in one transaction", async () => {
   const pool = makePool();
   const group = await createGroupInDatabase(pool, validInput);

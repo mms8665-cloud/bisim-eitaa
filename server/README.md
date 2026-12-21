@@ -37,7 +37,9 @@ All authenticated endpoints require `Authorization: Bearer <session-token>`.
 
 - `GET /api/v1/groups/discover?q=<text>&offset=<number>`: lists active public groups in pages of 20; optional name search is limited to 60 characters and `offset` defaults to 0 and is bounded to 100,000. Private and approval-only groups are excluded, and member identities are never returned.
 - `GET /api/v1/groups/mine`: returns the non-deleted group currently owned by the authenticated account, or `null`. This follows current ownership after a transfer, not original creation.
-- `POST /api/v1/groups`: creates one group for the authenticated Eitaa account. Accepts only `name`, `category`, and `visibility`; the owner membership and group record are committed in one transaction.
+- `POST /api/v1/groups`: creates one free group for the authenticated Eitaa account. The server assigns a fixed capacity of 20 active members; client-supplied capacity or plan fields are ignored. Accepts only `name`, `category`, and `visibility`; the owner membership and group record are committed in one transaction.
+
+All groups currently created by the API are free groups with a 20-member limit. A 50-member limit is reserved for a future verified three-month paid subscription; paid-plan activation and billing are not implemented, so no client can request or unlock that capacity.
 - `GET /api/v1/groups/:groupId/members`: returns the active roster to an authenticated active member.
 - `POST /api/v1/groups/:groupId/requests`: creates a membership request for approval/public groups. Private groups remain invite-only.
 - `GET /api/v1/groups/:groupId/requests?offset=<number>`: lists pending requests for active owners and deputies in pages of 50; `offset` defaults to 0 and is bounded to 100,000.

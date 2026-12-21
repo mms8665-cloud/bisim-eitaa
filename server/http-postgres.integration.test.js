@@ -149,7 +149,9 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         body: JSON.stringify({
           name: "HTTP integration group",
           category: "factory",
-          visibility: "public"
+          visibility: "public",
+          maxMembers: 50,
+          plan: "subscription_3_month"
         })
       });
       assert.equal(response.status, 201);
@@ -158,6 +160,13 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       assert.equal(body.group.name, "HTTP integration group");
       assert.equal(body.group.createdBy, userId);
       assert.equal(body.group.ownerId, userId);
+      assert.equal(body.group.maxMembers, 20,
+        "the public API must assign the free-group limit regardless of client-supplied paid capacity");
+      const storedCapacity = await pool.query(
+        "SELECT max_members FROM groups WHERE id = $1",
+        [body.group.id]
+      );
+      assert.equal(storedCapacity.rows[0]?.max_members, 20);
       groupId = body.group.id;
 
       const mine = await fetch(`${baseUrl}/api/v1/groups/mine`, {
