@@ -140,6 +140,27 @@ Before any claim/renew/release HTTP route or client microphone flow is added, th
 
 Until these requirements are implemented and tested, keep `realtimeAudio: not_implemented`, do not expose audio-control endpoints, and do not describe push-to-talk as usable.
 
+## Repository-specific revocation/outbox implementation plan
+
+A review of the current membership repositories found direct floor-row deletion in member removal/ban, leave, and membership reactivation paths. Account deletion removes owned groups and memberships, and the current floor table has cascading foreign keys to both groups and memberships. Those cascades are correct for ordinary lease cleanup but would erase the only record of a LiveKit participant that still needs revocation.
+
+The next database change must therefore introduce a **durable revocation outbox that is independent of group and membership foreign keys**. It must retain enough non-secret information to identify the LiveKit participant and room after the application membership has been deleted. Suggested fields are: opaque `participant_identity`, internal `group_id` (stored as data, not a cascading FK), `lease_id`, reason, state, attempt count, next-attempt time, last error code, created/completed timestamps. Do not store access tokens, API secrets, raw Eitaa user IDs, or phone numbers in this outbox.
+
+Required transaction flow:
+
+1. Before any active floor lease is removed or its membership becomes inactive, insert an idempotent revocation job using the lease's opaque LiveKit participant identity and lease ID.
+2. Only after the outbox insert succeeds may the lease be deleted or the membership transition commit. If the insert fails, the whole membership/leave/account-deletion transaction must fail rather than silently losing the revocation task.
+3. Expired leases must be converted to revocation jobs; they must not be deleted and immediately replaced by another lease.
+4. A new claim for the same group must be rejected while any revocation job for that group is pending or retryable. The group becomes eligible only after the LiveKit worker confirms server-side revocation and marks the job complete.
+5. A worker claims jobs with a database-safe multi-process mechanism (for example, `FOR UPDATE SKIP LOCKED` with a bounded claim/visibility timeout), calls LiveKit server APIs, and records success or a retry with bounded backoff. A crash after LiveKit revocation but before marking completion must be safe: repeating the revoke operation must be idempotent.
+6. The worker must not mark a job complete on a timeout or ambiguous LiveKit response. It retries/reconciles until it can confirm the participant is no longer allowed to publish.
+7. Group deletion and account deletion must preserve pending jobs even after group and membership rows are gone. This is why the outbox must not have cascading foreign keys to those rows.
+8. Membership deletion, status changes to removed/banned/left, group deletion/suspension, explicit PTT release, lease timeout, and participant disconnect must all use the same idempotent enqueue/revoke path. Re-activation of a membership must not clear an outstanding revocation job.
+
+The first migration should add the outbox table and safe indexes only. A following migration may add the opaque participant identity to the floor lease. Then update every membership/group lifecycle transaction and add PostgreSQL integration tests proving that each lifecycle path creates a durable revocation job before its floor row disappears. Only after that should the LiveKit worker be implemented and tested with a mocked service, followed by tests against the exact self-hosted LiveKit version.
+
+**Important limitation:** a database outbox makes revocation durable, but does not itself revoke a publisher. Until a worker is running and its LiveKit result is confirmed, the group must remain blocked from granting a new floor. No audio endpoints should be enabled as part of the schema-only work.
+
 ## Current status
 
 The repository currently contains no realtime-audio implementation. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. This document records the proposed architecture and pre-deployment checks only; it does not change runtime behavior or imply that voice calling is available.
