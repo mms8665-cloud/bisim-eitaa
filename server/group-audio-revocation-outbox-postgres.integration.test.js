@@ -98,6 +98,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     );
     assert.equal(persisted.rowCount, 3, "outbox rows must survive group deletion");
   } finally {
+    await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[ownerId, memberId, otherId]]).catch(() => {});
     await pool.end();
