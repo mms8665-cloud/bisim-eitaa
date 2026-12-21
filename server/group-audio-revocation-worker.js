@@ -1,5 +1,3 @@
-import crypto from "node:crypto";
-
 const DEFAULT_VISIBILITY_TIMEOUT_SECONDS = 60;
 const DEFAULT_BATCH_SIZE = 10;
 const BASE_RETRY_SECONDS = 5;
@@ -34,8 +32,8 @@ export async function claimAudioRevocationJobs(pool, {
            OR
            (state = 'processing' AND claimed_at <= NOW() - make_interval(secs => $2))
          ORDER BY next_attempt_at, created_at
-         FOR UPDATE SKIP LOCKED
          LIMIT $1
+         FOR UPDATE SKIP LOCKED
        )
        UPDATE group_audio_revocation_outbox AS job
        SET state = 'processing',
