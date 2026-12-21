@@ -35,6 +35,15 @@ export async function claimGroupAudioFloor(pool, input) {
     await client.query("BEGIN");
     await lockActiveGroupAndMember(client, groupId, userId);
     await client.query("DELETE FROM group_audio_floors WHERE group_id = $1 AND expires_at <= NOW()", [groupId]);
+    const pendingRevocation = await client.query(
+      `SELECT 1 FROM group_audio_revocation_outbox
+       WHERE group_id = $1 AND state <> 'completed'
+       LIMIT 1`,
+      [groupId]
+    );
+    if (pendingRevocation.rows.length > 0) {
+      throw new GroupAudioFloorError("floor_revocation_pending");
+    }
     const inserted = await client.query(
       `INSERT INTO group_audio_floors (group_id, holder_eitaa_user_id, lease_id, expires_at)
        VALUES ($1, $2, $3, NOW() + make_interval(secs => $4))
@@ -70,7 +79,7 @@ export async function renewGroupAudioFloor(pool, input) {
   } catch (error) { await rollbackQuietly(client); throw error; }
   finally { client.release(); }
 }
-/** Lease-ID-bound release; stale clients cannot release a later speaker's lease. */
+/** Lease-ID-bound release; stale clients cannot release a later holder's lease. */
 export async function releaseGroupAudioFloor(pool, input) {
   if (!pool || typeof pool.connect !== "function") throw new GroupAudioFloorError("database_not_configured");
   const userId = normalizeUser(input?.authenticatedUser);
