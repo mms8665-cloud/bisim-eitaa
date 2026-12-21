@@ -161,6 +161,22 @@ The first migration should add the outbox table and safe indexes only. A followi
 
 **Important limitation:** a database outbox makes revocation durable, but does not itself revoke a publisher. Until a worker is running and its LiveKit result is confirmed, the group must remain blocked from granting a new floor. No audio endpoints should be enabled as part of the schema-only work.
 
+## Durable revocation worker foundation
+
+The repository now includes a database-backed worker module in `server/group-audio-revocation-worker.js`:
+
+- Claims a bounded batch using `FOR UPDATE SKIP LOCKED`, so multiple worker processes do not intentionally take the same active job.
+- Assigns a fresh claim token and increments the attempt counter.
+- Reclaims a job left in `processing` after its bounded visibility timeout.
+- Calls an injected revocation adapter with the room UUID, opaque participant identity, and lease UUID as an idempotency key.
+- Marks a job completed only when the adapter explicitly returns `{ confirmed: true }`.
+- Treats ambiguous results and exceptions as retryable, with bounded exponential backoff.
+- Uses the claim token for completion/retry updates so an old worker cannot overwrite a newer claim.
+
+The worker is currently a tested processing module, **not a running background service**. It is not scheduled or started by the API, and no LiveKit adapter is connected. The worker therefore does not currently revoke real participants. Before it can run in production, the project still needs a supervised worker process, health/alerting, graceful shutdown and timeout handling, and an adapter pinned and tested against the exact self-hosted LiveKit version. The adapter must verify the remote participant's publishing permission is revoked; a timeout or ambiguous response must remain retryable.
+
+PostgreSQL integration tests cover concurrent claims, claim-token protection, confirmed completion, and retry scheduling. The worker's existence does not authorize adding audio endpoints or client microphone flow.
+
 ## Current status
 
-The repository currently contains no realtime-audio implementation. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. This document records the proposed architecture and pre-deployment checks only; it does not change runtime behavior or imply that voice calling is available.
+The repository contains PostgreSQL floor-lease and durable-revocation groundwork plus a tested worker-processing module, but no running worker service, LiveKit adapter/service, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
