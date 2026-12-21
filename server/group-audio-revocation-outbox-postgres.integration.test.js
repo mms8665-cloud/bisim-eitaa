@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
 import { claimGroupAudioFloor, releaseGroupAudioFloor, GroupAudioFloorError } from "./group-audio-floor-repository.js";
+import { claimAudioRevocationJobs, completeAudioRevocationJob, retryAudioRevocationJob } from "./group-audio-revocation-worker.js";
 
 const enabled = Boolean(process.env.DATABASE_URL);
 function newUserId() { return String(crypto.randomBytes(6).readUIntBE(0, 6) + 1); }
@@ -99,6 +100,78 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
   } finally {
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[ownerId, memberId, otherId]]).catch(() => {});
+    await pool.end();
+  }
+});
+
+
+test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed revocations", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({ databaseUrl: process.env.DATABASE_URL, sslMode: "disable" });
+  const groupId = crypto.randomUUID();
+  const leaseIds = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const identities = ["opaque-worker-one", "opaque-worker-two", "opaque-worker-three"];
+  try {
+    await runMigrations(pool);
+    for (let i = 0; i < leaseIds.length; i += 1) {
+      await pool.query(
+        `INSERT INTO group_audio_revocation_outbox
+          (lease_id, group_id, participant_identity, state, next_attempt_at)
+         VALUES ($1, $2, $3, 'pending', NOW())`,
+        [leaseIds[i], groupId, identities[i]]
+      );
+    }
+
+    const [batchA, batchB] = await Promise.all([
+      claimAudioRevocationJobs(pool, { batchSize: 1 }),
+      claimAudioRevocationJobs(pool, { batchSize: 1 })
+    ]);
+    assert.equal(batchA.length, 1);
+    assert.equal(batchB.length, 1);
+    assert.notEqual(batchA[0].lease_id, batchB[0].lease_id, "concurrent workers must not claim the same row");
+    assert.ok(batchA[0].claim_token);
+    assert.ok(batchB[0].claim_token);
+
+    const first = batchA[0];
+    assert.equal(await completeAudioRevocationJob(pool, {
+      leaseId: first.lease_id, claimToken: first.claim_token
+    }), true);
+    assert.equal(await completeAudioRevocationJob(pool, {
+      leaseId: first.lease_id, claimToken: first.claim_token
+    }), false, "a completed or stale claim token cannot complete twice");
+
+    const second = batchB[0];
+    assert.equal(await retryAudioRevocationJob(pool, {
+      leaseId: second.lease_id, claimToken: second.claim_token, errorCode: "remote_timeout"
+    }), true);
+    const retryRow = await pool.query(
+      "SELECT state, attempts, last_error_code, claim_token, next_attempt_at > NOW() AS delayed FROM group_audio_revocation_outbox WHERE lease_id = $1",
+      [second.lease_id]
+    );
+    assert.equal(retryRow.rows[0].state, "retry");
+    assert.equal(retryRow.rows[0].attempts, 1);
+    assert.equal(retryRow.rows[0].last_error_code, "remote_timeout");
+    assert.equal(retryRow.rows[0].claim_token, null);
+    assert.equal(retryRow.rows[0].delayed, true);
+
+    const { processAudioRevocationBatch } = await import("./group-audio-revocation-worker.js");
+    const processed = await processAudioRevocationBatch(pool, async ({ roomName, participantIdentity, idempotencyKey }) => {
+      assert.equal(roomName, groupId);
+      assert.equal(participantIdentity, identities[2]);
+      assert.equal(idempotencyKey, leaseIds[2]);
+      return { confirmed: true };
+    }, { batchSize: 5 });
+    assert.deepEqual(processed, { claimed: 1, completed: 1, retried: 0, staleClaims: 0 });
+
+    const completedRow = await pool.query(
+      "SELECT state, completed_at, claimed_at, claim_token FROM group_audio_revocation_outbox WHERE lease_id = $1",
+      [leaseIds[2]]
+    );
+    assert.equal(completedRow.rows[0].state, "completed");
+    assert.ok(completedRow.rows[0].completed_at);
+    assert.equal(completedRow.rows[0].claimed_at, null);
+    assert.equal(completedRow.rows[0].claim_token, null);
+  } finally {
+    await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
     await pool.end();
   }
 });
