@@ -52,7 +52,7 @@ test("renewal requires the same unexpired lease and active membership", async ()
   assert.equal(renewed.leaseId, LEASE_ID);
   const update = pool.calls.find(x => x.sql.startsWith("UPDATE group_audio_floors"));
   assert.deepEqual(update.values, [GROUP_ID, "speaker", LEASE_ID, 12]);
-  assert.match(update.sql, /expires_at > NOW\\(\\)/);
+  assert.match(update.sql, /expires_at > NOW\(\)/);
   await rejectsCode(renewGroupAudioFloor(makePool({ leaseExists: false }), {
     groupId: GROUP_ID, authenticatedUser: { id: "speaker" }, leaseId: LEASE_ID
   }), "floor_lease_not_found");
