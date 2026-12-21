@@ -42,7 +42,7 @@ test("PostgreSQL audio floor serializes simultaneous speakers and releases on me
       groupId, authenticatedUser: { id: lease.holderEitaaUserId }
     });
     await pool.query(
-      "UPDATE group_audio_floors SET expires_at = NOW() - INTERVAL '1 second' WHERE group_id = $1",
+      "UPDATE group_audio_floors SET created_at = NOW() - INTERVAL '20 seconds', expires_at = NOW() - INTERVAL '1 second', updated_at = NOW() WHERE group_id = $1",
       [groupId]
     );
     const nextLease = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: nextId } });
