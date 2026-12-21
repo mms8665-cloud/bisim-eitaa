@@ -143,6 +143,7 @@ export async function manageGroupMember(pool, input) {
     } else if (action === "unban") {
       if (!isOwner) throw new MemberManagementError("owner_only_action");
       if (target.status !== "banned") throw new MemberManagementError("target_not_banned");
+      await client.query("DELETE FROM group_audio_floors WHERE group_id = $1 AND holder_eitaa_user_id = $2", [groupId, targetId]);
       await client.query(
         `UPDATE group_memberships SET status = 'removed', role = 'member', updated_at = NOW()
          WHERE group_id = $1 AND eitaa_user_id = $2`,
@@ -156,6 +157,7 @@ export async function manageGroupMember(pool, input) {
         throw new MemberManagementError("deputy_cannot_manage_manager");
       }
       if (target.status !== "active") throw new MemberManagementError("target_not_active");
+      await client.query("DELETE FROM group_audio_floors WHERE group_id = $1 AND holder_eitaa_user_id = $2", [groupId, targetId]);
       await client.query(
         `UPDATE group_memberships SET status = $3, role = 'member', updated_at = NOW()
          WHERE group_id = $1 AND eitaa_user_id = $2`,
@@ -228,6 +230,7 @@ export async function leaveGroup(pool, input) {
       throw new MemberManagementError("owner_must_transfer_first");
     }
 
+    await client.query("DELETE FROM group_audio_floors WHERE group_id = $1 AND holder_eitaa_user_id = $2", [groupId, actorId]);
     await client.query(
       `UPDATE group_memberships
        SET status = 'left', role = 'member', updated_at = NOW()

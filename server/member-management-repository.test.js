@@ -40,6 +40,7 @@ test("ordinary member can leave transactionally and access is revoked", async ()
     groupId: GROUP_ID, authenticatedUser: { id: "member" }
   });
   assert.deepEqual(result, { groupId: GROUP_ID, eitaaUserId: "member", left: true });
+  assert.ok(pool.calls.some(x => x.sql.startsWith("DELETE FROM group_audio_floors")));
   assert.ok(pool.calls.some(x => x.sql.includes("SET status = 'left', role = 'member'")));
   assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_invites")));
   assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_membership_requests")));
@@ -69,6 +70,7 @@ test("owner can remove an ordinary active member transactionally and revoke thei
   });
   assert.equal(result.completed, true);
   assert.equal(pool.calls[0].sql, "BEGIN");
+  assert.ok(pool.calls.some(x => x.sql.startsWith("DELETE FROM group_audio_floors")));
   assert.ok(pool.calls.some(x => x.sql.includes("SET status = $3, role = 'member'")));
   assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_invites")));
   assert.ok(pool.calls.some(x => x.sql.startsWith("UPDATE group_membership_requests")));

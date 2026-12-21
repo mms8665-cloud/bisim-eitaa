@@ -220,6 +220,7 @@ test("owner approval adds the requester as a normal group member", async () => {
     status: "approved",
     memberAdded: true
   });
+  assert.ok(pool.calls.some((call) => call.sql.startsWith("DELETE FROM group_audio_floors")));
   assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_memberships")));
   assert.ok(pool.calls.some((call) => call.sql.startsWith("UPDATE group_membership_requests")));
   assert.ok(pool.calls.some((call) => call.sql.startsWith("INSERT INTO group_audit_log") && call.values.includes("membership_request_approved")));

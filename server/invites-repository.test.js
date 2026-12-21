@@ -184,6 +184,7 @@ test("a removed account can rejoin through a fresh account-bound invitation", as
   const reactivation = pool.calls.find(call =>
     call.sql.startsWith("INSERT INTO group_memberships"));
   assert.ok(reactivation);
+  assert.ok(pool.calls.some(call => call.sql.startsWith("DELETE FROM group_audio_floors")));
   assert.match(reactivation.sql, /ON CONFLICT \(group_id, eitaa_user_id\) DO UPDATE/);
   assert.match(reactivation.sql, /WHERE group_memberships\.status IN \('left', 'removed'\)/);
   assert.ok(pool.calls.some(call => call.sql.startsWith("UPDATE group_invites SET used_at")));

@@ -259,6 +259,7 @@ export async function decideMembershipRequest(pool, input) {
           throw new MembershipRequestError("group_full");
         }
 
+        await client.query("DELETE FROM group_audio_floors WHERE group_id = $1 AND holder_eitaa_user_id = $2", [groupId, request.eitaa_user_id]);
         await client.query(
           `INSERT INTO group_memberships
              (group_id, eitaa_user_id, role, status)

@@ -60,6 +60,20 @@ References:
 - https://docs.livekit.io/frontends/reference/tokens-grants/
 - https://docs.livekit.io/reference/other/roomservice-api/
 
+## PostgreSQL floor-lease groundwork
+
+The repository now has a database-level floor-lease foundation, separate from LiveKit and not yet exposed through HTTP endpoints:
+
+- One row per group guarantees at most one current floor holder.
+- Claims lock the group row before checking active membership, serializing competing API processes.
+- Leases expire after 12 seconds; the holder must renew while speaking. Renewal requires the same authenticated account and lease UUID.
+- Release is bound to the holder and lease UUID, so an old client cannot release a newer speaker's lease.
+- Removing, banning, or leaving a group explicitly deletes that member's lease. Rejoining through an invitation or approved request clears a stale lease before reactivation.
+- The lease row has a composite foreign key to the membership row with cascading deletion. Account deletion and group deletion therefore remove associated leases.
+- No claim/renew/release HTTP routes exist yet, and this code does not grant LiveKit publish permission. This is database groundwork only, not a usable push-to-talk feature.
+
+A future group-suspension path must also clear its lease in the same transaction. LiveKit permission updates must be coordinated with lease acquisition/release and tested for failures and reconnect races before enabling audio.
+
 ## Hosting and network prerequisites
 
 Self-hosted WebRTC requires more than the HTTPS API port. Before selecting or paying for a host, obtain written confirmation that it supports:
