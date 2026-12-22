@@ -183,6 +183,42 @@ LiveKit's current documentation explicitly says that on self-hosted deployments,
 
 Tests cover concurrent claims, claim-token protection, confirmed completion, retry scheduling, idle polling, database-error recovery, draining an active batch during shutdown, argument validation, adapter permission updates, read-back verification, and failure handling. The runner and adapter do not authorize adding audio endpoints or client microphone flow.
 
+## Candidate isolation strategy: one room per push-to-talk turn (not yet adopted)
+
+The self-hosted stale-token limitation suggests a stronger isolation candidate than repeatedly changing permissions inside one permanent group room:
+
+- Allocate a cryptographically unpredictable, never-reused LiveKit room name for each accepted push-to-talk turn. Keep the internal group UUID separate from this media-room name.
+- Bind every token for that turn to that exact room name. The backend must derive the room name and authorize every token; clients must never choose a room name or request arbitrary room grants.
+- All listeners and the single authorized speaker join the same turn room. When the turn ends, the application marks that turn closed and never issues another token for it. The next speaker receives a different room name.
+- Do not reuse room names, even after deleting a room. Do not forward tracks between turn rooms.
+- Store the exact turn-room name in the durable revocation job, independently of group/membership foreign keys. The current worker passes `group_id` as `roomName`; that mapping would have to change before this design could be implemented.
+
+Why this may isolate stale tokens: LiveKit access tokens are scoped to a room name. A stale token may still reconnect to its original self-hosted room, and room auto-creation means deleting that room must not be treated as token revocation. However, it cannot enter a later turn's distinct room unless the backend incorrectly reuses names or issues an unauthorized token. The security property comes from permanent room-name separation, not from deleting the old room or trusting short TTLs.
+
+Important costs and unresolved risks:
+
+- Every listener must leave the previous turn room and join the new one for every speaker change. This may add noticeable PTT start latency, create audible gaps, and behave poorly on mobile networks or inside the Eitaa WebView.
+- A turn can start only after the backend has atomically created its unique session record and authorized its room. Concurrent press requests, listener handoff, speaker release, and room creation need explicit race handling.
+- Old rooms may be recreated by a still-valid old token after automatic closure or deletion. They must remain permanently isolated and must never again be used for an active group turn.
+- Room cleanup, retention, resource limits, unexpected reconnects, and app crashes need integration tests. A database session state must prevent the application from issuing new tokens for ended turns.
+- The current revocation outbox/worker schema assumes the group UUID is the LiveKit room name. It is not compatible with per-turn room names until it stores the exact room name as a separate opaque value.
+
+Required prototype tests before adopting this design:
+
+1. Keep an old speaker token and reconnect it after the turn ends; prove it can reach only the old room and cannot publish into the next turn's room.
+2. Repeat with token refresh, network loss, app backgrounding, and process restart.
+3. Test two simultaneous speaker presses and ensure only one turn room is created/activated.
+4. Test 2, 10, and 20 members switching rooms repeatedly on actual supported Android devices and the Eitaa mini-app WebView; measure press-to-audible latency, gaps, reconnect failures, CPU, memory, and bandwidth.
+5. Verify that old room names are never reused and that the backend refuses tokens for ended turns.
+6. Verify that group removal, ban, account deletion, and group deletion prevent future tokens even if an old room can still be reached with an old token.
+
+This is a **candidate isolation mechanism, not an adopted architecture decision or implementation**. It may provide stronger separation on self-hosted LiveKit, but the listener reconnection cost may make it unsuitable for a walkie-talkie experience. Compare it with LiveKit Cloud token revocation using a measured prototype and an operational-cost review before selecting either path. Do not enable audio endpoints until the selected design passes the security and device tests.
+
+References:
+- https://docs.livekit.io/frontends/reference/tokens-grants/
+- https://docs.livekit.io/intro/basics/connect/
+- https://docs.livekit.io/reference/other/roomservice-api/
+
 ## Current status
 
 The repository contains PostgreSQL floor-lease and durable-revocation groundwork, a tested batch processor, a tested injectable worker loop, and a pinned/tested-with-mocks LiveKit Server SDK adapter. It still has no started worker service, configured LiveKit server, verified self-hosted token-reconnect behavior, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
