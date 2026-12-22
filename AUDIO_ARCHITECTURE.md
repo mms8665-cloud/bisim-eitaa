@@ -185,4 +185,4 @@ Tests cover concurrent claims, claim-token protection, confirmed completion, ret
 
 ## Current status
 
-The repository contains PostgreSQL floor-lease and durable-revocation groundwork, a tested batch processor, and a tested injectable worker loop. It still has no started worker service, LiveKit adapter/service, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
+The repository contains PostgreSQL floor-lease and durable-revocation groundwork, a tested batch processor, a tested injectable worker loop, and a pinned/tested-with-mocks LiveKit Server SDK adapter. It still has no started worker service, configured LiveKit server, verified self-hosted token-reconnect behavior, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
