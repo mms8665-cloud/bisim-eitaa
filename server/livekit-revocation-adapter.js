@@ -10,6 +10,7 @@ function requiredString(value, code) {
 function isVerifiedNonPublisher(participant) {
   return participant?.permission?.canPublish === false
     && participant?.permission?.canPublishData === false
+    && participant?.permission?.canSubscribe === true
     && participant?.isPublisher === false
     && Array.isArray(participant.tracks)
     && participant.tracks.length === 0;
@@ -64,7 +65,8 @@ export function createLiveKitRevocationAdapter({
     await client.updateParticipant(room, identity, {
       permission: {
         canPublish: false,
-        canPublishData: false
+        canPublishData: false,
+        canSubscribe: true
       }
     });
 
