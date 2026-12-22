@@ -4,14 +4,14 @@ import { createLiveKitRevocationAdapter } from "./livekit-revocation-adapter.js"
 
 function verifiedParticipant(overrides = {}) {
   return {
-    permission: { canPublish: false, canPublishData: false },
+    permission: { canPublish: false, canPublishData: false, canSubscribe: true },
     isPublisher: false,
     tracks: [],
     ...overrides
   };
 }
 
-test("adapter revokes publish permissions and reads back the server state", async () => {
+test("adapter revokes publish permissions, preserves subscription, and reads back server state", async () => {
   const calls = [];
   const roomService = {
     async updateParticipant(room, identity, options) {
@@ -28,7 +28,7 @@ test("adapter revokes publish permissions and reads back the server state", asyn
   assert.deepEqual(result, { confirmed: true });
   assert.deepEqual(calls, [
     ["update", "group-uuid", "opaque-uuid", {
-      permission: { canPublish: false, canPublishData: false }
+      permission: { canPublish: false, canPublishData: false, canSubscribe: true }
     }],
     ["get", "group-uuid", "opaque-uuid"]
   ]);
@@ -38,7 +38,7 @@ test("adapter refuses confirmation if publish permission remains enabled", async
   const roomService = {
     async updateParticipant() {},
     async getParticipant() {
-      return verifiedParticipant({ permission: { canPublish: true, canPublishData: false } });
+      return verifiedParticipant({ permission: { canPublish: true, canPublishData: false, canSubscribe: true } });
     }
   };
   const revoke = createLiveKitRevocationAdapter({ roomService });
@@ -48,11 +48,12 @@ test("adapter refuses confirmation if publish permission remains enabled", async
   );
 });
 
-test("adapter refuses confirmation if a publisher or published track remains", async () => {
+test("adapter refuses confirmation if subscription is lost, a publisher or a published track remains", async () => {
   for (const participant of [
+    verifiedParticipant({ permission: { canPublish: false, canPublishData: false, canSubscribe: false } }),
     verifiedParticipant({ isPublisher: true }),
     verifiedParticipant({ tracks: [{ sid: "track-1" }] }),
-    verifiedParticipant({ permission: { canPublish: false } })
+    verifiedParticipant({ permission: { canPublish: false, canSubscribe: true } })
   ]) {
     const roomService = {
       async updateParticipant() {},
