@@ -14,14 +14,14 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
   const groupId = crypto.randomUUID();
   const ownerId = newUserId(), memberId = newUserId(), otherId = newUserId();
   const createdLeaseIds = [];
-  async function bindTurn(floor, holderId, participantIdentity) {
+  async function bindTurn(floor, participantIdentity) {
     const turnId = crypto.randomUUID();
     const roomName = `bisim-turn-${crypto.randomUUID()}`;
     await pool.query(
       `INSERT INTO group_audio_turns
-        (turn_id, group_id, holder_eitaa_user_id, lease_id, room_name, state, activated_at)
+        (turn_id, group_id, lease_id, room_name, participant_identity, state, activated_at)
        VALUES ($1, $2, $3, $4, $5, 'active', NOW())`,
-      [turnId, groupId, holderId, floor.leaseId, roomName]
+      [turnId, groupId, floor.leaseId, roomName, participantIdentity]
     );
     await pool.query(
       `UPDATE group_audio_floors
@@ -54,7 +54,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
 
     const first = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: memberId } });
     createdLeaseIds.push(first.leaseId);
-    const firstTurn = await bindTurn(first, memberId, "opaque-participant-release");
+    const firstTurn = await bindTurn(first, "opaque-participant-release");
     assert.deepEqual(
       await releaseGroupAudioFloor(pool, { groupId, authenticatedUser: { id: memberId }, leaseId: first.leaseId }),
       { groupId, released: true }
@@ -78,9 +78,9 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     );
     await assert.rejects(
       pool.query(
-        `INSERT INTO group_audio_turns (turn_id, group_id, holder_eitaa_user_id, lease_id, room_name, state, activated_at)
+        `INSERT INTO group_audio_turns (turn_id, group_id, lease_id, room_name, participant_identity, state, activated_at)
          VALUES ($1, $2, $3, $4, $5, 'active', NOW())`,
-        [crypto.randomUUID(), groupId, memberId, crypto.randomUUID(), `bisim-turn-${crypto.randomUUID()}`]
+        [crypto.randomUUID(), groupId, crypto.randomUUID(), `bisim-turn-${crypto.randomUUID()}`, `opaque-${crypto.randomUUID()}`]
       ),
       /group_audio_turns_one_open_per_group_idx/
     );
@@ -100,7 +100,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     );
     const second = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: otherId } });
     createdLeaseIds.push(second.leaseId);
-    const secondTurn = await bindTurn(second, otherId, "opaque-participant-membership");
+    const secondTurn = await bindTurn(second, "opaque-participant-membership");
     await pool.query("DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2", [groupId, otherId]);
     job = await pool.query(
       "SELECT participant_identity, livekit_room_name, turn_id, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
@@ -119,7 +119,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     );
     const third = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: memberId } });
     createdLeaseIds.push(third.leaseId);
-    const thirdTurn = await bindTurn(third, memberId, "opaque-participant-suspension");
+    const thirdTurn = await bindTurn(third, "opaque-participant-suspension");
     await pool.query("UPDATE groups SET status = 'suspended', updated_at = NOW() WHERE id = $1", [groupId]);
     job = await pool.query(
       "SELECT participant_identity, livekit_room_name, turn_id, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
