@@ -44,7 +44,7 @@ export async function claimAudioRevocationJobs(pool, {
        FROM due_jobs
        WHERE job.lease_id = due_jobs.lease_id
        RETURNING job.lease_id, job.group_id, job.participant_identity,
-                 job.claim_token, job.attempts`,
+                 job.livekit_room_name, job.turn_id, job.claim_token, job.attempts`,
       [batchSize, visibilityTimeoutSeconds]
     );
     return result.rows;
@@ -97,7 +97,7 @@ export async function processAudioRevocationBatch(pool, revokeParticipant, optio
   for (const job of jobs) {
     try {
       const result = await revokeParticipant({
-        roomName: job.group_id,
+        roomName: job.livekit_room_name,
         participantIdentity: job.participant_identity,
         idempotencyKey: job.lease_id
       });
