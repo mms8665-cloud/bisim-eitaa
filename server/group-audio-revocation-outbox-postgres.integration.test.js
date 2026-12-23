@@ -68,12 +68,32 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     assert.equal(job.rows[0].livekit_room_name, firstTurn.roomName);
     assert.equal(job.rows[0].turn_id, firstTurn.turnId);
     assert.equal(job.rows[0].state, "pending");
+    await assert.rejects(
+      pool.query("UPDATE group_audio_turns SET room_name = $2 WHERE turn_id = $1", [firstTurn.turnId, `bisim-turn-${crypto.randomUUID()}`]),
+      /audio_turn_room_name_is_immutable/
+    );
+    await assert.rejects(
+      pool.query("DELETE FROM group_audio_turns WHERE turn_id = $1", [firstTurn.turnId]),
+      /audio_turn_identity_is_permanent/
+    );
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO group_audio_turns (turn_id, group_id, holder_eitaa_user_id, lease_id, room_name, state, activated_at)
+         VALUES ($1, $2, $3, $4, $5, 'active', NOW())`,
+        [crypto.randomUUID(), groupId, memberId, crypto.randomUUID(), `bisim-turn-${crypto.randomUUID()}`]
+      ),
+      /group_audio_turns_one_open_per_group_idx/
+    );
 
     await assert.rejects(
       claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: otherId } }),
       error => error instanceof GroupAudioFloorError && error.code === "floor_revocation_pending"
     );
     await endTurn(firstTurn.turnId);
+    await assert.rejects(
+      pool.query("UPDATE group_audio_turns SET state = 'active' WHERE turn_id = $1", [firstTurn.turnId]),
+      /audio_turn_state_is_terminal/
+    );
     await pool.query(
       "UPDATE group_audio_revocation_outbox SET state = 'completed', completed_at = NOW(), updated_at = NOW() WHERE lease_id = $1",
       [first.leaseId]
@@ -132,6 +152,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
   const groupId = crypto.randomUUID();
   const leaseIds = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
   const identities = ["opaque-worker-one", "opaque-worker-two", "opaque-worker-three"];
+  const roomNames = leaseIds.map(() => `bisim-turn-${crypto.randomUUID()}`);
   try {
     await runMigrations(pool);
     for (let i = 0; i < leaseIds.length; i += 1) {
@@ -139,7 +160,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
         `INSERT INTO group_audio_revocation_outbox
           (lease_id, group_id, participant_identity, livekit_room_name, state, next_attempt_at)
          VALUES ($1, $2, $3, $4, 'pending', NOW())`,
-        [leaseIds[i], groupId, identities[i], `bisim-turn-${crypto.randomUUID()}`]
+        [leaseIds[i], groupId, identities[i], roomNames[i]]
       );
     }
 
@@ -177,7 +198,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
 
     const { processAudioRevocationBatch } = await import("./group-audio-revocation-worker.js");
     const processed = await processAudioRevocationBatch(pool, async ({ roomName, participantIdentity, idempotencyKey }) => {
-      assert.match(roomName, /^bisim-turn-/);
+      assert.equal(roomName, roomNames[2]);
       assert.equal(participantIdentity, identities[2]);
       assert.equal(idempotencyKey, leaseIds[2]);
       return { confirmed: true };
