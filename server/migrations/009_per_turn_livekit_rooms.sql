@@ -19,8 +19,9 @@ CREATE TABLE IF NOT EXISTS group_audio_turns (
     room_name ~ '^bisim-turn-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
   ),
   CONSTRAINT group_audio_turn_activation_consistency CHECK (
-    (state IN ('active', 'ending', 'ended') AND activated_at IS NOT NULL) OR
-    (state IN ('creating', 'failed') AND activated_at IS NULL)
+    state = 'failed' OR
+    (state = 'creating' AND activated_at IS NULL) OR
+    (state IN ('active', 'ending', 'ended') AND activated_at IS NOT NULL)
   ),
   CONSTRAINT group_audio_turn_end_consistency CHECK (
     (state IN ('ended', 'failed') AND ended_at IS NOT NULL) OR
