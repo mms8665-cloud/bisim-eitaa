@@ -1,6 +1,6 @@
 # Database design
 
-The PostgreSQL schema is created by nine ordered migrations:
+The PostgreSQL schema is created by ten ordered migrations:
 
 1. `migrations/001_initial_schema.sql`: users, groups, memberships, invitations and audit log.
 2. `migrations/002_user_sessions.sql`: persistent login sessions.
@@ -10,7 +10,7 @@ The PostgreSQL schema is created by nine ordered migrations:
 6. `migrations/006_invites_without_placeholder_users.sql`: removes the invitee foreign key so issuing an invitation does not create a placeholder user account.
 7. `migrations/007_group_audio_floor_leases.sql`: one current push-to-talk floor lease per group, bound to an existing membership.
 8. `migrations/008_durable_audio_revocation_outbox.sql`: durable revocation jobs that survive group and membership deletion.
-9. `migrations/009_per_turn_livekit_rooms.sql`: durable per-turn room identities, exact room names on leases/outbox jobs, legacy room-name backfill, and permanent room-name tombstones.
+9. `migrations/009_per_turn_livekit_rooms.sql`: durable per-turn room identities, exact room names on leases/outbox jobs, legacy room-name backfill, and permanent room-name tombstones.\n10. `migrations/010_close_turn_on_floor_delete.sql`: terminalizes linked turns on every floor deletion, including membership/group cascades, after the revocation outbox has captured the old room identity.
 
 ## Scope
 
@@ -48,7 +48,7 @@ Migration 009 adds `group_audio_turns` with a unique, immutable `room_name` per 
 
 The floor lease and revocation outbox now carry the exact `livekit_room_name` and optional `turn_id`. The outbox remains independent of group, membership, and turn foreign keys so it can survive lifecycle deletion. Existing floor/outbox rows are backfilled to the legacy room name `group_id::text`, matching the old worker behavior. The floor-delete trigger copies the exact room name and turn ID into the outbox in the same transaction.
 
-The revocation worker now passes the stored `livekit_room_name` to its adapter instead of deriving the room from `group_id`. This is schema and worker groundwork only: the floor repository does not yet create/activate turn rows or populate room identities during a real claim, and no audio API or LiveKit worker service is running. Do not enable audio until the turn lifecycle repository, transactional state transitions, and real LiveKit old-token isolation tests are complete.
+The revocation worker now passes the stored `livekit_room_name` to its adapter instead of deriving the room from `group_id`. `group-audio-turn-repository.js` now creates a unique turn row and matching floor lease in one transaction, can activate a creating turn only while the same active member still holds the unexpired lease, and ends/fails turns using lease-bound transitions. Migration 010 closes turns on any floor deletion, including database cascades, after the earlier BEFORE DELETE trigger has enqueued the exact revocation target. This repository is not yet wired to HTTP routes, room provisioning, token issuance, or a running worker; no audio API or LiveKit worker service is running. Do not enable audio until real LiveKit old-token isolation tests are complete.
 
 ## Connection and session layer
 

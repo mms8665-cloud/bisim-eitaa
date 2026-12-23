@@ -248,6 +248,18 @@ The repository now has the first database layer for the candidate isolation stra
 
 This is deliberately not the complete turn lifecycle. `claimGroupAudioFloor` does not yet create a `group_audio_turns` row or set room identity columns, no code issues room-scoped tokens, and the runner is not a running service. The current fail-closed check still blocks claims while any group revocation remains incomplete. Do not relax it until the turn repository atomically closes turns and real-server tests prove old tokens cannot enter or publish in a later turn's room.
 
+## Transactional per-turn repository groundwork (migrations 009–010)
+
+`server/group-audio-turn-repository.js` now provides three database-only operations:
+
+- `createGroupAudioTurn` locks the active group and member, handles expired-floor cleanup through the durable outbox, then inserts a permanent `creating` turn and its matching floor lease with a fresh room name and opaque participant identity in the same transaction.
+- `activateGroupAudioTurn` activates only the exact turn/lease while the same authenticated member remains active and the lease remains unexpired. The caller must provision the exact LiveKit room before activation; no token is issued by this module.
+- `endGroupAudioTurn` ends only the exact turn and lease. The floor-delete trigger enqueues revocation before deletion; migration 010 then terminalizes the linked turn for explicit release and database-cascade paths.
+
+Migration 010 makes floor deletion terminalize a linked turn, including membership and group cascades. The outbox BEFORE DELETE trigger remains responsible for preserving the exact old room and participant identity. A pending or retryable revocation continues to block the next claim; this conservative fence is retained because real old-token room-isolation behavior has not been proven.
+
+These functions are repository groundwork only and are not called by HTTP routes or production runtime. There is no idempotency-key contract yet for retrying a create request after an ambiguous client/network timeout. No LiveKit room provisioning, token issuance, audio endpoint, client microphone flow, or running worker was added. Unit tests cover repository transaction ordering and validation; PostgreSQL CI must still verify migrations and lifecycle/cascade behavior.
+
 ## Current status
 
 The repository contains PostgreSQL floor-lease and durable-revocation groundwork, a tested batch processor, a tested injectable worker loop, and a pinned/tested-with-mocks LiveKit Server SDK adapter. It still has no started worker service, configured LiveKit server, verified self-hosted token-reconnect behavior, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
