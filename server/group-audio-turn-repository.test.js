@@ -42,7 +42,7 @@ test("turn creation atomically stores a unique room and opaque participant ident
   assert.equal(floorInsert.values[4], turn.participantIdentity);
   assert.ok(pool.calls.findIndex(x => x.sql.startsWith("INSERT INTO group_audio_turns")) <
     pool.calls.findIndex(x => x.sql.startsWith("INSERT INTO group_audio_floors")));
-  assert.equal(pool.calls.at(-2).sql, "COMMIT");
+  assert.equal(pool.calls.at(-1).sql, "COMMIT");
 });
 
 test("pending revocation blocks creation and rolls back", async () => {
