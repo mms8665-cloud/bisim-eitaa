@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS group_audio_turns (
   activated_at TIMESTAMPTZ,
   ended_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT group_audio_turn_binding_unique UNIQUE (turn_id, group_id, holder_eitaa_user_id, room_name),
   CONSTRAINT group_audio_turn_room_name_format CHECK (
     room_name ~ '^bisim-turn-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
   ),
@@ -59,6 +60,39 @@ CREATE TRIGGER group_audio_turn_room_identity_immutable
 BEFORE UPDATE OF room_name OR DELETE ON group_audio_turns
 FOR EACH ROW
 EXECUTE FUNCTION protect_group_audio_turn_room_identity();
+ 
+CREATE OR REPLACE FUNCTION protect_group_audio_turn_lifecycle()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $
+BEGIN
+  IF NEW.turn_id IS DISTINCT FROM OLD.turn_id
+     OR NEW.group_id IS DISTINCT FROM OLD.group_id
+     OR NEW.holder_eitaa_user_id IS DISTINCT FROM OLD.holder_eitaa_user_id
+     OR NEW.lease_id IS DISTINCT FROM OLD.lease_id THEN
+    RAISE EXCEPTION 'audio_turn_binding_is_immutable';
+  END IF;
+
+  IF NEW.state IS DISTINCT FROM OLD.state THEN
+    IF OLD.state = 'creating' AND NEW.state NOT IN ('active', 'failed') THEN
+      RAISE EXCEPTION 'invalid_audio_turn_state_transition';
+    ELSIF OLD.state = 'active' AND NEW.state NOT IN ('ending', 'failed') THEN
+      RAISE EXCEPTION 'invalid_audio_turn_state_transition';
+    ELSIF OLD.state = 'ending' AND NEW.state NOT IN ('ended', 'failed') THEN
+      RAISE EXCEPTION 'invalid_audio_turn_state_transition';
+    ELSIF OLD.state IN ('ended', 'failed') THEN
+      RAISE EXCEPTION 'audio_turn_state_is_terminal';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS group_audio_turn_lifecycle_guard ON group_audio_turns;
+CREATE TRIGGER group_audio_turn_lifecycle_guard
+BEFORE UPDATE ON group_audio_turns
+FOR EACH ROW
+EXECUTE FUNCTION protect_group_audio_turn_lifecycle();
 
 ALTER TABLE group_audio_floors
   ADD COLUMN IF NOT EXISTS livekit_room_name TEXT,
@@ -75,16 +109,17 @@ ALTER TABLE group_audio_floors
   DROP CONSTRAINT IF EXISTS group_audio_floors_room_identity_consistency;
 ALTER TABLE group_audio_floors
   ADD CONSTRAINT group_audio_floors_room_identity_consistency CHECK (
-    (livekit_participant_identity IS NULL AND livekit_room_name IS NULL) OR
-    (livekit_participant_identity IS NOT NULL AND livekit_room_name IS NOT NULL
-      AND char_length(livekit_room_name) BETWEEN 1 AND 128)
+    (livekit_participant_identity IS NULL OR livekit_room_name IS NOT NULL) AND
+    (livekit_room_name IS NULL OR char_length(livekit_room_name) BETWEEN 1 AND 128)
   );
 
 ALTER TABLE group_audio_floors
   DROP CONSTRAINT IF EXISTS group_audio_floors_turn_fk;
 ALTER TABLE group_audio_floors
   ADD CONSTRAINT group_audio_floors_turn_fk
-  FOREIGN KEY (turn_id) REFERENCES group_audio_turns(turn_id) ON DELETE RESTRICT;
+  FOREIGN KEY (turn_id, group_id, holder_eitaa_user_id, livekit_room_name)
+  REFERENCES group_audio_turns (turn_id, group_id, holder_eitaa_user_id, room_name)
+  ON DELETE RESTRICT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS group_audio_floors_turn_id_unique_idx
   ON group_audio_floors (turn_id)
