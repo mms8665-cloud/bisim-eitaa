@@ -237,3 +237,16 @@ The current implementation does not satisfy these requirements: the floor lease 
 ## Current status
 
 The repository contains PostgreSQL floor-lease and durable-revocation groundwork, a tested batch processor, a tested injectable worker loop, and a pinned/tested-with-mocks LiveKit Server SDK adapter. It still has no started worker service, configured LiveKit server, verified self-hosted token-reconnect behavior, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
+
+
+### Important availability distinction for per-turn isolation
+
+If (and only if) the per-turn room strategy is adopted and its room-scoping tests pass, a pending revocation job for an **ended old turn** does not by itself need to block creation of a new turn. The old token is confined to the old, permanently retired room; the new turn uses a different never-reused room name. In that design:
+
+- The database may permit the next turn once the prior turn is durably marked `ended` and there is no other active turn for the group, even while cleanup/revocation for the old room is pending.
+- The outbox worker must still retry revocation and room cleanup against the exact old `livekit_room_name`; it must never target the group's current room or derive a room name from `group_id`.
+- A pending old-turn job remains operationally important for resource cleanup, monitoring, and limiting abandoned rooms, but it is not the security fence between turns. Permanent room-name non-reuse and room-scoped tokens are that fence.
+- A turn must not be marked `ended` merely because the client released the button or a timer expired. The trusted backend must atomically close the turn, prevent any further token issuance for it, and persist the terminal state before a new turn is eligible.
+- If the per-turn isolation property has not been proven against the selected LiveKit version (including reconnect and refresh with old tokens), retain the current stricter fail-closed behavior: unresolved revocation blocks the next floor claim.
+
+This distinction must be reflected explicitly in the future repository implementation and tests. The current `claimGroupAudioFloor` query blocks on every non-completed outbox row and is therefore intentionally stricter than the candidate design. Do not relax that check until the old-room/new-room isolation tests are passing against a real LiveKit server and the database state transition is implemented transactionally.
