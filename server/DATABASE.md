@@ -1,6 +1,6 @@
 # Database design
 
-The PostgreSQL schema is created by six ordered migrations:
+The PostgreSQL schema is created by nine ordered migrations:
 
 1. `migrations/001_initial_schema.sql`: users, groups, memberships, invitations and audit log.
 2. `migrations/002_user_sessions.sql`: persistent login sessions.
@@ -8,6 +8,9 @@ The PostgreSQL schema is created by six ordered migrations:
 4. `migrations/004_one_non_deleted_group_per_owner.sql`: one non-deleted group per current owner.
 5. `migrations/005_account_deletion.sql`: nullable historical creator/decision references and `ON DELETE SET NULL` relationships required for account deletion.
 6. `migrations/006_invites_without_placeholder_users.sql`: removes the invitee foreign key so issuing an invitation does not create a placeholder user account.
+7. `migrations/007_group_audio_floor_leases.sql`: one current push-to-talk floor lease per group, bound to an existing membership.
+8. `migrations/008_durable_audio_revocation_outbox.sql`: durable revocation jobs that survive group and membership deletion.
+9. `migrations/009_per_turn_livekit_rooms.sql`: durable per-turn room identities, exact room names on leases/outbox jobs, legacy room-name backfill, and permanent room-name tombstones.
 
 ## Scope
 
@@ -37,6 +40,15 @@ Run `npm run migrate` after setting `DATABASE_URL` in the private environment. T
 - rolls back a failed migration and releases the lock.
 
 The migration runner has unit tests and is also invoked by PostgreSQL integration tests in CI. CI uses a temporary PostgreSQL service, not a production database. No live production database has been provisioned.
+
+
+## Realtime audio schema groundwork
+
+Migration 009 adds `group_audio_turns` with a unique, immutable `room_name` per turn and a partial unique index allowing at most one non-terminal turn per group. Turn rows deliberately have no cascading group foreign key and cannot be deleted or have their room name changed; they act as permanent room-name tombstones so a historical room name cannot be reused.
+
+The floor lease and revocation outbox now carry the exact `livekit_room_name` and optional `turn_id`. The outbox remains independent of group, membership, and turn foreign keys so it can survive lifecycle deletion. Existing floor/outbox rows are backfilled to the legacy room name `group_id::text`, matching the old worker behavior. The floor-delete trigger copies the exact room name and turn ID into the outbox in the same transaction.
+
+The revocation worker now passes the stored `livekit_room_name` to its adapter instead of deriving the room from `group_id`. This is schema and worker groundwork only: the floor repository does not yet create/activate turn rows or populate room identities during a real claim, and no audio API or LiveKit worker service is running. Do not enable audio until the turn lifecycle repository, transactional state transitions, and real LiveKit old-token isolation tests are complete.
 
 ## Connection and session layer
 
