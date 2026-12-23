@@ -82,6 +82,12 @@ export async function createGroupAudioTurn(pool, input) {
     );
     if (pending.rows.length) throw new GroupAudioTurnError("floor_revocation_pending");
 
+    const openTurn = await client.query(
+      "SELECT 1 FROM group_audio_turns WHERE group_id = $1 AND state IN ('creating', 'active', 'ending') LIMIT 1",
+      [groupId]
+    );
+    if (openTurn.rows.length) throw new GroupAudioTurnError("floor_busy");
+
     await client.query(
       `INSERT INTO group_audio_turns
         (turn_id, group_id, lease_id, participant_identity, room_name, state)
