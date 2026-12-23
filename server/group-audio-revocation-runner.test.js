@@ -87,6 +87,8 @@ test("worker drains a claimed batch before honoring shutdown", async () => {
             rows: [{
               lease_id: "lease-1",
               group_id: "group-1",
+              livekit_room_name: "bisim-turn-123e4567-e89b-42d3-a456-426614174000",
+              turn_id: "323e4567-e89b-42d3-a456-426614174000",
               participant_identity: "opaque-1",
               claim_token: "claim-1",
               attempts: 1
