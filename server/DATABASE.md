@@ -44,7 +44,7 @@ The migration runner has unit tests and is also invoked by PostgreSQL integratio
 
 ## Realtime audio schema groundwork
 
-Migration 009 adds `group_audio_turns` with a unique, immutable `room_name` per turn and a partial unique index allowing at most one non-terminal turn per group. Turn rows deliberately have no cascading group foreign key and cannot be deleted or have their room name changed; they act as permanent room-name tombstones so a historical room name cannot be reused.
+Migration 009 adds `group_audio_turns` with a unique, immutable `room_name` per turn and a partial unique index allowing at most one non-terminal turn per group. Database triggers prevent changing the turn's room/binding identity, deleting its tombstone, or reopening a terminal turn; a state-transition guard permits only creating→active/failed, active→ending/failed, and ending→ended/failed. A composite foreign key binds a floor's turn ID, group, holder, and room name to the same turn row. Turn rows deliberately have no cascading group foreign key and cannot be deleted; they act as permanent room-name tombstones so a historical room name cannot be reused.
 
 The floor lease and revocation outbox now carry the exact `livekit_room_name` and optional `turn_id`. The outbox remains independent of group, membership, and turn foreign keys so it can survive lifecycle deletion. Existing floor/outbox rows are backfilled to the legacy room name `group_id::text`, matching the old worker behavior. The floor-delete trigger copies the exact room name and turn ID into the outbox in the same transaction.
 
