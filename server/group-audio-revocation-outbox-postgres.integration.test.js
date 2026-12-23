@@ -198,6 +198,12 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
     assert.equal(retryRow.rows[0].last_error_code, "remote_timeout");
     assert.equal(retryRow.rows[0].claim_token, null);
     assert.equal(retryRow.rows[0].delayed, true);
+    // Keep the retry deliberately not due while testing the independent third job.
+    // CI duration varies; the production backoff is intentionally time-based.
+    await pool.query(
+      "UPDATE group_audio_revocation_outbox SET next_attempt_at = NOW() + INTERVAL '1 hour' WHERE lease_id = $1",
+      [second.lease_id]
+    );
 
     const { processAudioRevocationBatch } = await import("./group-audio-revocation-worker.js");
     const processed = await processAudioRevocationBatch(pool, async ({ roomName, participantIdentity, idempotencyKey }) => {
