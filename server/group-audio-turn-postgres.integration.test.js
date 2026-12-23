@@ -1,0 +1,107 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { createDatabasePool } from "./database.js";
+import { runMigrations } from "./migrations-runner.js";
+import {
+  createGroupAudioTurn, activateGroupAudioTurn, endGroupAudioTurn, GroupAudioTurnError
+} from "./group-audio-turn-repository.js";
+
+const enabled = Boolean(process.env.DATABASE_URL);
+function newUserId() { return String(crypto.randomBytes(6).readUIntBE(0, 6) + 1); }
+
+test("PostgreSQL turn repository serializes speakers and preserves revocation before the next turn", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({ databaseUrl: process.env.DATABASE_URL, sslMode: "disable" });
+  const groupId = crypto.randomUUID();
+  const ownerId = newUserId(), firstId = newUserId(), secondId = newUserId();
+  try {
+    await runMigrations(pool);
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Owner'), ($2, 'Speaker one'), ($3, 'Speaker two')",
+      [ownerId, firstId, secondId]
+    );
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id, max_members, status)
+       VALUES ($1, 'Audio turn repository test', 'factory', 'private', $2, $2, 20, 'active')`,
+      [groupId, ownerId]
+    );
+    await pool.query(
+      `INSERT INTO group_memberships (group_id, eitaa_user_id, role, status)
+       VALUES ($1, $2, 'owner', 'active'), ($1, $3, 'member', 'active'), ($1, $4, 'member', 'active')`,
+      [groupId, ownerId, firstId, secondId]
+    );
+
+    const outcomes = await Promise.allSettled([
+      createGroupAudioTurn(pool, { groupId, authenticatedUser: { id: firstId } }),
+      createGroupAudioTurn(pool, { groupId, authenticatedUser: { id: secondId } })
+    ]);
+    const winners = outcomes.filter(item => item.status === "fulfilled");
+    const losers = outcomes.filter(item => item.status === "rejected");
+    assert.equal(winners.length, 1, "only one concurrent request may create an open turn");
+    assert.equal(losers.length, 1);
+    assert.ok(losers[0].reason instanceof GroupAudioTurnError);
+    assert.equal(losers[0].reason.code, "floor_busy");
+
+    const created = winners[0].value;
+    assert.equal(created.state, "creating");
+    assert.match(created.roomName, /^bisim-turn-[0-9a-f-]{36}$/i);
+    assert.match(created.participantIdentity, /^bisim-[0-9a-f-]{36}$/i);
+
+    const floorBeforeActivation = await pool.query(
+      "SELECT turn_id, lease_id, livekit_room_name, livekit_participant_identity FROM group_audio_floors WHERE group_id = $1",
+      [groupId]
+    );
+    assert.equal(floorBeforeActivation.rowCount, 1);
+    assert.equal(floorBeforeActivation.rows[0].turn_id, created.turnId);
+    assert.equal(floorBeforeActivation.rows[0].lease_id, created.leaseId);
+    assert.equal(floorBeforeActivation.rows[0].livekit_room_name, created.roomName);
+    assert.equal(floorBeforeActivation.rows[0].livekit_participant_identity, created.participantIdentity);
+
+    const activated = await activateGroupAudioTurn(pool, {
+      groupId, turnId: created.turnId, leaseId: created.leaseId,
+      authenticatedUser: { id: created.holderEitaaUserId ?? (winners[0] && (outcomes[0].status === "fulfilled" ? firstId : secondId)) }
+    });
+    assert.equal(activated.state, "active");
+    assert.equal(activated.room_name, created.roomName);
+    assert.equal(activated.participant_identity, created.participantIdentity);
+
+    await assert.rejects(createGroupAudioTurn(pool, {
+      groupId, authenticatedUser: { id: firstId === (outcomes[0].status === "fulfilled" ? firstId : secondId) ? secondId : firstId }
+    }), error => error instanceof GroupAudioTurnError && error.code === "floor_busy");
+
+    const holderId = outcomes[0].status === "fulfilled" ? firstId : secondId;
+    const ended = await endGroupAudioTurn(pool, {
+      groupId, turnId: created.turnId, leaseId: created.leaseId, authenticatedUser: { id: holderId }
+    });
+    assert.equal(ended.ended, true);
+
+    const turnRow = await pool.query("SELECT state FROM group_audio_turns WHERE turn_id = $1", [created.turnId]);
+    assert.equal(turnRow.rows[0].state, "ended");
+    const revokeRow = await pool.query(
+      "SELECT state, livekit_room_name, participant_identity, turn_id FROM group_audio_revocation_outbox WHERE lease_id = $1",
+      [created.leaseId]
+    );
+    assert.equal(revokeRow.rowCount, 1);
+    assert.equal(revokeRow.rows[0].state, "pending");
+    assert.equal(revokeRow.rows[0].livekit_room_name, created.roomName);
+    assert.equal(revokeRow.rows[0].participant_identity, created.participantIdentity);
+    assert.equal(revokeRow.rows[0].turn_id, created.turnId);
+
+    await assert.rejects(createGroupAudioTurn(pool, {
+      groupId, authenticatedUser: { id: holderId }
+    }), error => error instanceof GroupAudioTurnError && error.code === "floor_revocation_pending");
+
+    await pool.query(
+      "UPDATE group_audio_revocation_outbox SET state = 'completed', completed_at = NOW(), updated_at = NOW() WHERE lease_id = $1",
+      [created.leaseId]
+    );
+    const next = await createGroupAudioTurn(pool, { groupId, authenticatedUser: { id: holderId } });
+    assert.notEqual(next.roomName, created.roomName, "a later turn must never reuse the previous room name");
+    assert.notEqual(next.turnId, created.turnId);
+  } finally {
+    await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
+    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[ownerId, firstId, secondId]]).catch(() => {});
+    await pool.end();
+  }
+});
