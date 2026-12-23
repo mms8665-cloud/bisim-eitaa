@@ -239,7 +239,7 @@ Migration 009 now supplies the durable turn table, room-name and turn-ID columns
 
 The repository now has the first database layer for the candidate isolation strategy:
 
-- `group_audio_turns` stores a permanent turn ID, group ID, holder, lease ID, unique room name, state, and lifecycle timestamps. A partial unique index permits only one non-terminal turn per group.
+- `group_audio_turns` stores a permanent turn ID, group ID, lease ID, opaque participant identity, unique room name, state, and lifecycle timestamps. It deliberately does not retain raw Eitaa account IDs. A partial unique index permits only one non-terminal turn per group.
 - Room names must use the backend-generated `bisim-turn-<UUID>` form. A database trigger prevents changing a turn's room name or deleting its tombstone row, preventing accidental reuse.
 - Floor leases and revocation jobs store the exact `livekit_room_name` and optional `turn_id`. The outbox remains non-cascading.
 - Existing legacy floor/outbox rows are backfilled to `group_id::text`, the exact room target used by the former worker.
