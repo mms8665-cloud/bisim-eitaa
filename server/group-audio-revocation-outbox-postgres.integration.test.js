@@ -34,19 +34,21 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     const first = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: memberId } });
     createdLeaseIds.push(first.leaseId);
     await pool.query(
-      "UPDATE group_audio_floors SET livekit_participant_identity = $2 WHERE group_id = $1",
-      [groupId, "opaque-participant-release"]
+      "UPDATE group_audio_floors SET livekit_participant_identity = $2, livekit_room_name = $3 WHERE group_id = $1",
+      [groupId, "opaque-participant-release", `bisim-turn-${crypto.randomUUID()}`]
     );
     assert.deepEqual(
       await releaseGroupAudioFloor(pool, { groupId, authenticatedUser: { id: memberId }, leaseId: first.leaseId }),
       { groupId, released: true }
     );
     let job = await pool.query(
-      "SELECT group_id, participant_identity, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
+      "SELECT group_id, participant_identity, livekit_room_name, turn_id, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
       [first.leaseId]
     );
     assert.equal(job.rowCount, 1);
     assert.equal(job.rows[0].participant_identity, "opaque-participant-release");
+    assert.match(job.rows[0].livekit_room_name, /^bisim-turn-/);
+    assert.equal(job.rows[0].turn_id, null);
     assert.equal(job.rows[0].state, "pending");
 
     await assert.rejects(
@@ -61,7 +63,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     createdLeaseIds.push(second.leaseId);
     await pool.query(
       "UPDATE group_audio_floors SET livekit_participant_identity = $2 WHERE group_id = $1",
-      [groupId, "opaque-participant-membership"]
+      [groupId, "opaque-participant-membership", `bisim-turn-${crypto.randomUUID()}`]
     );
     await pool.query("DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2", [groupId, otherId]);
     job = await pool.query(
@@ -80,7 +82,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     createdLeaseIds.push(third.leaseId);
     await pool.query(
       "UPDATE group_audio_floors SET livekit_participant_identity = $2 WHERE group_id = $1",
-      [groupId, "opaque-participant-suspension"]
+      [groupId, "opaque-participant-suspension", `bisim-turn-${crypto.randomUUID()}`]
     );
     await pool.query("UPDATE groups SET status = 'suspended', updated_at = NOW() WHERE id = $1", [groupId]);
     job = await pool.query(
@@ -116,9 +118,9 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
     for (let i = 0; i < leaseIds.length; i += 1) {
       await pool.query(
         `INSERT INTO group_audio_revocation_outbox
-          (lease_id, group_id, participant_identity, state, next_attempt_at)
-         VALUES ($1, $2, $3, 'pending', NOW())`,
-        [leaseIds[i], groupId, identities[i]]
+          (lease_id, group_id, participant_identity, livekit_room_name, state, next_attempt_at)
+         VALUES ($1, $2, $3, $4, 'pending', NOW())`,
+        [leaseIds[i], groupId, identities[i], `bisim-turn-${crypto.randomUUID()}`]
       );
     }
 
@@ -156,7 +158,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
 
     const { processAudioRevocationBatch } = await import("./group-audio-revocation-worker.js");
     const processed = await processAudioRevocationBatch(pool, async ({ roomName, participantIdentity, idempotencyKey }) => {
-      assert.equal(roomName, groupId);
+      assert.match(roomName, /^bisim-turn-/);
       assert.equal(participantIdentity, identities[2]);
       assert.equal(idempotencyKey, leaseIds[2]);
       return { confirmed: true };
