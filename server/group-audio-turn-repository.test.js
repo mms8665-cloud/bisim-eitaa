@@ -1,0 +1,95 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createGroupAudioTurn, activateGroupAudioTurn, endGroupAudioTurn, GroupAudioTurnError } from "./group-audio-turn-repository.js";
+
+const GROUP_ID = "123e4567-e89b-42d3-a456-426614174000";
+const TURN_ID = "223e4567-e89b-42d3-a456-426614174000";
+const LEASE_ID = "323e4567-e89b-42d3-a456-426614174000";
+
+function makePool({ pending = false, floor = true, turnState = "creating" } = {}) {
+  const calls = [];
+  const client = {
+    async query(sql, values = []) {
+      const normalized = sql.replace(/\s+/g, " ").trim();
+      calls.push({ sql: normalized, values });
+      if (normalized.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP_ID, status: "active" }] };
+      if (normalized.startsWith("SELECT status FROM group_memberships")) return { rows: [{ status: "active" }] };
+      if (normalized.startsWith("SELECT 1 FROM group_audio_revocation_outbox")) return { rows: pending ? [{ "?column?": 1 }] : [] };
+      if (normalized.startsWith("INSERT INTO group_audio_floors")) return { rows: [{ expires_at: "2026-12-23T00:00:12Z" }] };
+      if (normalized.startsWith("UPDATE group_audio_turns AS turn")) return { rows: floor ? [{ turn_id: TURN_ID, room_name: "bisim-turn-test", participant_identity: "bisim-test" }] : [] };
+      if (normalized.startsWith("SELECT state FROM group_audio_turns")) return { rows: [{ state: turnState }] };
+      if (normalized.startsWith("DELETE FROM group_audio_floors")) return { rows: floor ? [{ group_id: GROUP_ID }] : [] };
+      return { rows: [], rowCount: 0 };
+    },
+    release() {}
+  };
+  return { calls, connect: async () => client };
+}
+
+test("turn creation atomically stores a unique room and opaque participant identity with the floor", async () => {
+  const pool = makePool();
+  const turn = await createGroupAudioTurn(pool, { groupId: GROUP_ID, authenticatedUser: { id: "speaker" } });
+  assert.equal(turn.state, "creating");
+  assert.match(turn.roomName, /^bisim-turn-[0-9a-f-]{36}$/i);
+  assert.match(turn.participantIdentity, /^bisim-[0-9a-f-]{36}$/i);
+  assert.notEqual(turn.roomName, GROUP_ID);
+  const turnInsert = pool.calls.find(x => x.sql.startsWith("INSERT INTO group_audio_turns"));
+  const floorInsert = pool.calls.find(x => x.sql.startsWith("INSERT INTO group_audio_floors"));
+  assert.ok(turnInsert && floorInsert);
+  assert.equal(turnInsert.values[0], turn.turnId);
+  assert.equal(floorInsert.values[6], turn.turnId);
+  assert.equal(floorInsert.values[5], turn.roomName);
+  assert.equal(floorInsert.values[4], turn.participantIdentity);
+  assert.ok(pool.calls.findIndex(x => x.sql.startsWith("INSERT INTO group_audio_turns")) <
+    pool.calls.findIndex(x => x.sql.startsWith("INSERT INTO group_audio_floors")));
+  assert.equal(pool.calls.at(-2).sql, "COMMIT");
+});
+
+test("pending revocation blocks creation and rolls back", async () => {
+  const pool = makePool({ pending: true });
+  await assert.rejects(createGroupAudioTurn(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "speaker" }
+  }), error => error instanceof GroupAudioTurnError && error.code === "floor_revocation_pending");
+  assert.ok(pool.calls.some(x => x.sql === "ROLLBACK"));
+  assert.ok(!pool.calls.some(x => x.sql.startsWith("INSERT INTO group_audio_turns")));
+});
+
+test("activation requires the exact active member, turn, lease and unexpired floor", async () => {
+  const pool = makePool();
+  const result = await activateGroupAudioTurn(pool, {
+    groupId: GROUP_ID, turnId: TURN_ID, leaseId: LEASE_ID, authenticatedUser: { id: "speaker" }
+  });
+  assert.equal(result.state, "active");
+  const update = pool.calls.find(x => x.sql.startsWith("UPDATE group_audio_turns AS turn"));
+  assert.match(update.sql, /floor\.expires_at > NOW\(\)/);
+  assert.deepEqual(update.values, [TURN_ID, GROUP_ID, LEASE_ID, "speaker"]);
+});
+
+test("activation rejects a missing or expired floor", async () => {
+  await assert.rejects(activateGroupAudioTurn(makePool({ floor: false }), {
+    groupId: GROUP_ID, turnId: TURN_ID, leaseId: LEASE_ID, authenticatedUser: { id: "speaker" }
+  }), error => error instanceof GroupAudioTurnError && error.code === "turn_not_activatable");
+});
+
+test("end transitions the turn and deletes only its exact floor lease", async () => {
+  const pool = makePool({ turnState: "active" });
+  const result = await endGroupAudioTurn(pool, {
+    groupId: GROUP_ID, turnId: TURN_ID, leaseId: LEASE_ID, authenticatedUser: { id: "speaker" }
+  });
+  assert.equal(result.ended, true);
+  const ending = pool.calls.find(x => x.sql.startsWith("UPDATE group_audio_turns SET state = 'ending'"));
+  const deletion = pool.calls.find(x => x.sql.startsWith("DELETE FROM group_audio_floors"));
+  assert.ok(ending && deletion);
+  assert.deepEqual(deletion.values, [GROUP_ID, "speaker", LEASE_ID, TURN_ID]);
+  assert.ok(pool.calls.findIndex(x => x.sql.startsWith("UPDATE group_audio_turns SET state = 'ending'")) <
+    pool.calls.findIndex(x => x.sql.startsWith("DELETE FROM group_audio_floors")));
+});
+
+test("invalid identifiers are rejected before database access", async () => {
+  let connected = false;
+  const pool = { connect: async () => { connected = true; throw new Error("unexpected"); } };
+  await assert.rejects(createGroupAudioTurn(pool, {
+    groupId: "bad", authenticatedUser: { id: "speaker" }
+  }), error => error instanceof GroupAudioTurnError && error.code === "invalid_group_id");
+  assert.equal(connected, false);
+});

@@ -1,0 +1,214 @@
+import crypto from "node:crypto";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export class GroupAudioTurnError extends Error {
+  constructor(code) {
+    super(code);
+    this.name = "GroupAudioTurnError";
+    this.code = code;
+  }
+}
+
+function normalizeUuid(value, code) {
+  if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
+    throw new GroupAudioTurnError(code);
+  }
+  return value;
+}
+
+function normalizeUser(user) {
+  if (!user || typeof user.id !== "string" || !user.id.trim() || user.id.trim().length > 128) {
+    throw new GroupAudioTurnError("invalid_authenticated_user");
+  }
+  return user.id.trim();
+}
+
+function validatePool(pool) {
+  if (!pool || typeof pool.connect !== "function") {
+    throw new GroupAudioTurnError("database_not_configured");
+  }
+}
+
+async function rollbackQuietly(client) {
+  try { await client.query("ROLLBACK"); } catch {}
+}
+
+async function lockActiveGroupAndMember(client, groupId, userId) {
+  const groupResult = await client.query(
+    "SELECT id, status FROM groups WHERE id = $1 FOR UPDATE", [groupId]
+  );
+  const group = groupResult.rows[0];
+  if (!group) throw new GroupAudioTurnError("group_not_found");
+  if (group.status !== "active") throw new GroupAudioTurnError("group_not_active");
+
+  const memberResult = await client.query(
+    "SELECT status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2 FOR UPDATE",
+    [groupId, userId]
+  );
+  if (memberResult.rows[0]?.status !== "active") {
+    throw new GroupAudioTurnError("actor_not_active_member");
+  }
+}
+
+/**
+ * Creates the floor lease and its permanent, unique LiveKit turn identity in
+ * one transaction. This does not create a LiveKit room or issue a token.
+ */
+export async function createGroupAudioTurn(pool, input) {
+  validatePool(pool);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const userId = normalizeUser(input?.authenticatedUser);
+  const turnId = crypto.randomUUID();
+  const leaseId = crypto.randomUUID();
+  const roomName = `bisim-turn-${crypto.randomUUID()}`;
+  const participantIdentity = `bisim-${crypto.randomUUID()}`;
+  const leaseSeconds = 12;
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await lockActiveGroupAndMember(client, groupId, userId);
+
+    // Expiration is a revocation event, not permission to silently replace a
+    // possibly connected publisher. The delete trigger persists its old room.
+    await client.query(
+      "DELETE FROM group_audio_floors WHERE group_id = $1 AND expires_at <= NOW()",
+      [groupId]
+    );
+    const pending = await client.query(
+      "SELECT 1 FROM group_audio_revocation_outbox WHERE group_id = $1 AND state <> 'completed' LIMIT 1",
+      [groupId]
+    );
+    if (pending.rows.length) throw new GroupAudioTurnError("floor_revocation_pending");
+
+    await client.query(
+      `INSERT INTO group_audio_turns
+        (turn_id, group_id, lease_id, participant_identity, room_name, state)
+       VALUES ($1, $2, $3, $4, $5, 'creating')`,
+      [turnId, groupId, leaseId, participantIdentity, roomName]
+    );
+    const inserted = await client.query(
+      `INSERT INTO group_audio_floors
+        (group_id, holder_eitaa_user_id, lease_id, expires_at,
+         livekit_participant_identity, livekit_room_name, turn_id)
+       VALUES ($1, $2, $3, NOW() + make_interval(secs => $4), $5, $6, $7)
+       ON CONFLICT (group_id) DO NOTHING
+       RETURNING expires_at`,
+      [groupId, userId, leaseId, leaseSeconds, participantIdentity, roomName, turnId]
+    );
+    if (!inserted.rows[0]) throw new GroupAudioTurnError("floor_busy");
+
+    await client.query("COMMIT");
+    return {
+      groupId, turnId, leaseId, roomName, participantIdentity,
+      expiresAt: inserted.rows[0].expires_at, leaseSeconds, state: "creating"
+    };
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Called only after the trusted server has provisioned the exact room.
+ * Token issuance remains a separate, not-yet-implemented step.
+ */
+export async function activateGroupAudioTurn(pool, input) {
+  validatePool(pool);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const turnId = normalizeUuid(input?.turnId, "invalid_turn_id");
+  const leaseId = normalizeUuid(input?.leaseId, "invalid_lease_id");
+  const userId = normalizeUser(input?.authenticatedUser);
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await lockActiveGroupAndMember(client, groupId, userId);
+    const result = await client.query(
+      `UPDATE group_audio_turns AS turn
+       SET state = 'active', activated_at = NOW(), updated_at = NOW()
+       WHERE turn.turn_id = $1 AND turn.group_id = $2 AND turn.lease_id = $3
+         AND turn.state = 'creating'
+         AND EXISTS (
+           SELECT 1 FROM group_audio_floors AS floor
+           WHERE floor.group_id = turn.group_id
+             AND floor.lease_id = turn.lease_id
+             AND floor.holder_eitaa_user_id = $4
+             AND floor.turn_id = turn.turn_id
+             AND floor.expires_at > NOW()
+         )
+       RETURNING turn.turn_id, turn.room_name, turn.participant_identity`,
+      [turnId, groupId, leaseId, userId]
+    );
+    if (!result.rows[0]) throw new GroupAudioTurnError("turn_not_activatable");
+    await client.query("COMMIT");
+    return { ...result.rows[0], state: "active" };
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Ends a turn and deletes its floor in one transaction; DB triggers enqueue revocation. */
+export async function endGroupAudioTurn(pool, input) {
+  validatePool(pool);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const turnId = normalizeUuid(input?.turnId, "invalid_turn_id");
+  const leaseId = normalizeUuid(input?.leaseId, "invalid_lease_id");
+  const userId = normalizeUser(input?.authenticatedUser);
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM groups WHERE id = $1 FOR UPDATE", [groupId]);
+    const turnResult = await client.query(
+      "SELECT state FROM group_audio_turns WHERE turn_id = $1 AND group_id = $2 AND lease_id = $3 FOR UPDATE",
+      [turnId, groupId, leaseId]
+    );
+    const turn = turnResult.rows[0];
+    if (!turn) throw new GroupAudioTurnError("turn_not_found");
+    if (turn.state === "ended" || turn.state === "failed") {
+      await client.query("COMMIT");
+      return { groupId, turnId, ended: true, alreadyTerminal: true };
+    }
+    if (turn.state === "creating") {
+      await client.query(
+        "UPDATE group_audio_turns SET state = 'failed', ended_at = NOW(), updated_at = NOW() WHERE turn_id = $1",
+        [turnId]
+      );
+    } else if (turn.state === "active") {
+      await client.query(
+        "UPDATE group_audio_turns SET state = 'ending', updated_at = NOW() WHERE turn_id = $1",
+        [turnId]
+      );
+    }
+
+    const deleted = await client.query(
+      `DELETE FROM group_audio_floors
+       WHERE group_id = $1 AND holder_eitaa_user_id = $2 AND lease_id = $3 AND turn_id = $4
+       RETURNING group_id`,
+      [groupId, userId, leaseId, turnId]
+    );
+    if (!deleted.rows[0] && turn.state !== "ending") {
+      throw new GroupAudioTurnError("turn_floor_not_found");
+    }
+    if (turn.state === "ending" && !deleted.rows[0]) {
+      await client.query(
+        "UPDATE group_audio_turns SET state = 'ended', ended_at = NOW(), updated_at = NOW() WHERE turn_id = $1 AND state = 'ending'",
+        [turnId]
+      );
+    }
+    await client.query("COMMIT");
+    return { groupId, turnId, ended: true, alreadyTerminal: false };
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
