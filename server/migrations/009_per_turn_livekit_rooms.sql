@@ -6,8 +6,8 @@
 CREATE TABLE IF NOT EXISTS group_audio_turns (
   turn_id UUID PRIMARY KEY,
   group_id UUID NOT NULL,
-  holder_eitaa_user_id TEXT NOT NULL,
   lease_id UUID NOT NULL UNIQUE,
+  participant_identity TEXT NOT NULL,
   room_name TEXT NOT NULL UNIQUE,
   state TEXT NOT NULL DEFAULT 'creating'
     CHECK (state IN ('creating', 'active', 'ending', 'ended', 'failed')),
@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS group_audio_turns (
   activated_at TIMESTAMPTZ,
   ended_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  CONSTRAINT group_audio_turn_binding_unique UNIQUE (turn_id, group_id, holder_eitaa_user_id, room_name),
+  CONSTRAINT group_audio_turn_binding_unique UNIQUE (turn_id, group_id, lease_id, room_name, participant_identity),
+  CONSTRAINT group_audio_turn_participant_identity_length CHECK (char_length(participant_identity) BETWEEN 1 AND 128),
   CONSTRAINT group_audio_turn_room_name_format CHECK (
     room_name ~ '^bisim-turn-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
   ),
@@ -68,7 +69,7 @@ AS $$
 BEGIN
   IF NEW.turn_id IS DISTINCT FROM OLD.turn_id
      OR NEW.group_id IS DISTINCT FROM OLD.group_id
-     OR NEW.holder_eitaa_user_id IS DISTINCT FROM OLD.holder_eitaa_user_id
+     OR NEW.participant_identity IS DISTINCT FROM OLD.participant_identity
      OR NEW.lease_id IS DISTINCT FROM OLD.lease_id THEN
     RAISE EXCEPTION 'audio_turn_binding_is_immutable';
   END IF;
@@ -117,8 +118,8 @@ ALTER TABLE group_audio_floors
   DROP CONSTRAINT IF EXISTS group_audio_floors_turn_fk;
 ALTER TABLE group_audio_floors
   ADD CONSTRAINT group_audio_floors_turn_fk
-  FOREIGN KEY (turn_id, group_id, holder_eitaa_user_id, livekit_room_name)
-  REFERENCES group_audio_turns (turn_id, group_id, holder_eitaa_user_id, room_name)
+  FOREIGN KEY (turn_id, group_id, lease_id, livekit_room_name, livekit_participant_identity)
+  REFERENCES group_audio_turns (turn_id, group_id, lease_id, room_name, participant_identity)
   ON DELETE RESTRICT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS group_audio_floors_turn_id_unique_idx
