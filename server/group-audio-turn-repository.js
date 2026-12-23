@@ -176,6 +176,14 @@ export async function endGroupAudioTurn(pool, input) {
       await client.query("COMMIT");
       return { groupId, turnId, ended: true, alreadyTerminal: true };
     }
+    const floorResult = await client.query(
+      `SELECT group_id FROM group_audio_floors
+       WHERE group_id = $1 AND holder_eitaa_user_id = $2 AND lease_id = $3 AND turn_id = $4
+       FOR UPDATE`,
+      [groupId, userId, leaseId, turnId]
+    );
+    if (!floorResult.rows[0]) throw new GroupAudioTurnError("turn_floor_not_found");
+
     if (turn.state === "creating") {
       await client.query(
         "UPDATE group_audio_turns SET state = 'failed', ended_at = NOW(), updated_at = NOW() WHERE turn_id = $1",
@@ -194,15 +202,7 @@ export async function endGroupAudioTurn(pool, input) {
        RETURNING group_id`,
       [groupId, userId, leaseId, turnId]
     );
-    if (!deleted.rows[0] && turn.state !== "ending") {
-      throw new GroupAudioTurnError("turn_floor_not_found");
-    }
-    if (turn.state === "ending" && !deleted.rows[0]) {
-      await client.query(
-        "UPDATE group_audio_turns SET state = 'ended', ended_at = NOW(), updated_at = NOW() WHERE turn_id = $1 AND state = 'ending'",
-        [turnId]
-      );
-    }
+    if (!deleted.rows[0]) throw new GroupAudioTurnError("turn_floor_not_found");
     await client.query("COMMIT");
     return { groupId, turnId, ended: true, alreadyTerminal: false };
   } catch (error) {

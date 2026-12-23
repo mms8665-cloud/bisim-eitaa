@@ -18,6 +18,7 @@ function makePool({ pending = false, floor = true, turnState = "creating" } = {}
       if (normalized.startsWith("INSERT INTO group_audio_floors")) return { rows: [{ expires_at: "2026-12-23T00:00:12Z" }] };
       if (normalized.startsWith("UPDATE group_audio_turns AS turn")) return { rows: floor ? [{ turn_id: TURN_ID, room_name: "bisim-turn-test", participant_identity: "bisim-test" }] : [] };
       if (normalized.startsWith("SELECT state FROM group_audio_turns")) return { rows: [{ state: turnState }] };
+      if (normalized.startsWith("SELECT group_id FROM group_audio_floors")) return { rows: floor ? [{ group_id: GROUP_ID }] : [] };
       if (normalized.startsWith("DELETE FROM group_audio_floors")) return { rows: floor ? [{ group_id: GROUP_ID }] : [] };
       return { rows: [], rowCount: 0 };
     },
@@ -83,6 +84,16 @@ test("end transitions the turn and deletes only its exact floor lease", async ()
   assert.deepEqual(deletion.values, [GROUP_ID, "speaker", LEASE_ID, TURN_ID]);
   assert.ok(pool.calls.findIndex(x => x.sql.startsWith("UPDATE group_audio_turns SET state = 'ending'")) <
     pool.calls.findIndex(x => x.sql.startsWith("DELETE FROM group_audio_floors")));
+});
+
+
+test("end rejects a caller who does not hold the exact floor lease", async () => {
+  const pool = makePool({ floor: false, turnState: "ending" });
+  await assert.rejects(endGroupAudioTurn(pool, {
+    groupId: GROUP_ID, turnId: TURN_ID, leaseId: LEASE_ID, authenticatedUser: { id: "intruder" }
+  }), error => error instanceof GroupAudioTurnError && error.code === "turn_floor_not_found");
+  assert.ok(!pool.calls.some(x => x.sql.startsWith("DELETE FROM group_audio_floors")));
+  assert.ok(pool.calls.some(x => x.sql === "ROLLBACK"));
 });
 
 test("invalid identifiers are rejected before database access", async () => {
