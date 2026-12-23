@@ -31,6 +31,10 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     );
     return { turnId, roomName };
   }
+  async function endTurn(turnId) {
+    await pool.query("UPDATE group_audio_turns SET state = 'ending', updated_at = NOW() WHERE turn_id = $1", [turnId]);
+    await pool.query("UPDATE group_audio_turns SET state = 'ended', ended_at = NOW(), updated_at = NOW() WHERE turn_id = $1", [turnId]);
+  }
   try {
     await runMigrations(pool);
     await pool.query(
@@ -69,7 +73,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
       claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: otherId } }),
       error => error instanceof GroupAudioFloorError && error.code === "floor_revocation_pending"
     );
-    await pool.query("UPDATE group_audio_turns SET state = 'ended', ended_at = NOW(), updated_at = NOW() WHERE turn_id = $1", [firstTurn.turnId]);
+    await endTurn(firstTurn.turnId);
     await pool.query(
       "UPDATE group_audio_revocation_outbox SET state = 'completed', completed_at = NOW(), updated_at = NOW() WHERE lease_id = $1",
       [first.leaseId]
@@ -88,7 +92,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     assert.equal(job.rows[0].turn_id, secondTurn.turnId);
     assert.equal(job.rows[0].state, "pending");
 
-    await pool.query("UPDATE group_audio_turns SET state = 'ended', ended_at = NOW(), updated_at = NOW() WHERE turn_id = $1", [secondTurn.turnId]);
+    await endTurn(secondTurn.turnId);
     await pool.query(
       "UPDATE group_audio_revocation_outbox SET state = 'completed', completed_at = NOW(), updated_at = NOW() WHERE lease_id = $1",
       [second.leaseId]
@@ -106,6 +110,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     assert.equal(job.rows[0].livekit_room_name, thirdTurn.roomName);
     assert.equal(job.rows[0].turn_id, thirdTurn.turnId);
     assert.equal(job.rows[0].state, "pending");
+    await endTurn(thirdTurn.turnId);
 
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]);
     const persisted = await pool.query(
