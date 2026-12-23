@@ -55,6 +55,15 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     const first = await claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: memberId } });
     createdLeaseIds.push(first.leaseId);
     const firstTurn = await bindTurn(first, "opaque-participant-release");
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO group_audio_turns (turn_id, group_id, lease_id, room_name, participant_identity, state, activated_at)
+         VALUES ($1, $2, $3, $4, $5, 'active', NOW())`,
+        [crypto.randomUUID(), groupId, crypto.randomUUID(), `bisim-turn-${crypto.randomUUID()}`, `opaque-${crypto.randomUUID()}`]
+      ),
+      /group_audio_turns_one_open_per_group_idx/
+    );
+
     assert.deepEqual(
       await releaseGroupAudioFloor(pool, { groupId, authenticatedUser: { id: memberId }, leaseId: first.leaseId }),
       { groupId, released: true }
@@ -77,19 +86,11 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
       /audio_turn_identity_is_permanent/
     );
     await assert.rejects(
-      pool.query(
-        `INSERT INTO group_audio_turns (turn_id, group_id, lease_id, room_name, participant_identity, state, activated_at)
-         VALUES ($1, $2, $3, $4, $5, 'active', NOW())`,
-        [crypto.randomUUID(), groupId, crypto.randomUUID(), `bisim-turn-${crypto.randomUUID()}`, `opaque-${crypto.randomUUID()}`]
-      ),
-      /group_audio_turns_one_open_per_group_idx/
-    );
-
-    await assert.rejects(
       claimGroupAudioFloor(pool, { groupId, authenticatedUser: { id: otherId } }),
       error => error instanceof GroupAudioFloorError && error.code === "floor_revocation_pending"
     );
-    await endTurn(firstTurn.turnId);
+    const firstTurnState = await pool.query("SELECT state FROM group_audio_turns WHERE turn_id = $1", [firstTurn.turnId]);
+    assert.equal(firstTurnState.rows[0].state, "ended", "floor release must terminalize the linked turn");
     await assert.rejects(
       pool.query("UPDATE group_audio_turns SET state = 'active' WHERE turn_id = $1", [firstTurn.turnId]),
       /audio_turn_state_is_terminal/
@@ -112,7 +113,8 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     assert.equal(job.rows[0].turn_id, secondTurn.turnId);
     assert.equal(job.rows[0].state, "pending");
 
-    await endTurn(secondTurn.turnId);
+    const secondTurnState = await pool.query("SELECT state FROM group_audio_turns WHERE turn_id = $1", [secondTurn.turnId]);
+    assert.equal(secondTurnState.rows[0].state, "ended", "membership cascade must terminalize the linked turn");
     await pool.query(
       "UPDATE group_audio_revocation_outbox SET state = 'completed', completed_at = NOW(), updated_at = NOW() WHERE lease_id = $1",
       [second.leaseId]
@@ -130,7 +132,8 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     assert.equal(job.rows[0].livekit_room_name, thirdTurn.roomName);
     assert.equal(job.rows[0].turn_id, thirdTurn.turnId);
     assert.equal(job.rows[0].state, "pending");
-    await endTurn(thirdTurn.turnId);
+    const thirdTurnState = await pool.query("SELECT state FROM group_audio_turns WHERE turn_id = $1", [thirdTurn.turnId]);
+    assert.equal(thirdTurnState.rows[0].state, "ended", "group suspension must terminalize the linked turn");
 
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]);
     const persisted = await pool.query(
