@@ -103,7 +103,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     const secondTurn = await bindTurn(second, otherId, "opaque-participant-membership");
     await pool.query("DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2", [groupId, otherId]);
     job = await pool.query(
-      "SELECT participant_identity, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
+      "SELECT participant_identity, livekit_room_name, turn_id, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
       [second.leaseId]
     );
     assert.equal(job.rowCount, 1, "membership cascade must enqueue revocation");
@@ -122,7 +122,7 @@ test("PostgreSQL revocation outbox survives floor, membership, group and suspens
     const thirdTurn = await bindTurn(third, memberId, "opaque-participant-suspension");
     await pool.query("UPDATE groups SET status = 'suspended', updated_at = NOW() WHERE id = $1", [groupId]);
     job = await pool.query(
-      "SELECT participant_identity, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
+      "SELECT participant_identity, livekit_room_name, turn_id, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
       [third.leaseId]
     );
     assert.equal(job.rowCount, 1, "group suspension must enqueue revocation");
