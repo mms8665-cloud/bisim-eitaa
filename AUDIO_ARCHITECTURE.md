@@ -191,7 +191,7 @@ The self-hosted stale-token limitation suggests a stronger isolation candidate t
 - Bind every token for that turn to that exact room name. The backend must derive the room name and authorize every token; clients must never choose a room name or request arbitrary room grants.
 - All listeners and the single authorized speaker join the same turn room. When the turn ends, the application marks that turn closed and never issues another token for it. The next speaker receives a different room name.
 - Do not reuse room names, even after deleting a room. Do not forward tracks between turn rooms.
-- Store the exact turn-room name in the durable revocation job, independently of group/membership foreign keys. The current worker passes `group_id` as `roomName`; that mapping would have to change before this design could be implemented.
+- Store the exact turn-room name in the durable revocation job, independently of group/membership foreign keys. Migration 009 and the worker now persist and pass that exact room name; the floor repository still needs to populate it atomically during a real turn claim.
 
 Why this may isolate stale tokens: LiveKit access tokens are scoped to a room name. A stale token may still reconnect to its original self-hosted room, and room auto-creation means deleting that room must not be treated as token revocation. However, it cannot enter a later turn's distinct room unless the backend incorrectly reuses names or issues an unauthorized token. The security property comes from permanent room-name separation, not from deleting the old room or trusting short TTLs.
 
@@ -201,7 +201,7 @@ Important costs and unresolved risks:
 - A turn can start only after the backend has atomically created its unique session record and authorized its room. Concurrent press requests, listener handoff, speaker release, and room creation need explicit race handling.
 - Old rooms may be recreated by a still-valid old token after automatic closure or deletion. They must remain permanently isolated and must never again be used for an active group turn.
 - Room cleanup, retention, resource limits, unexpected reconnects, and app crashes need integration tests. A database session state must prevent the application from issuing new tokens for ended turns.
-- The current revocation outbox/worker schema assumes the group UUID is the LiveKit room name. It is not compatible with per-turn room names until it stores the exact room name as a separate opaque value.
+- Migration 009 now stores the exact room name separately in the outbox and worker. The remaining incompatibility is that the active floor-claim repository does not yet create a turn row or attach the turn's room name.
 
 Required prototype tests before adopting this design:
 
@@ -226,13 +226,13 @@ The schema has now been extended for per-turn rooms, but the floor repository an
 1. Update floor acquisition so the trusted backend creates a turn row and stores its generated, validated `livekit_room_name` and `turn_id` on the floor lease in the same transaction. Migration 009 currently leaves these columns nullable for legacy compatibility; a real audio claim must populate them before any LiveKit grant.
 2. The schema and floor-delete trigger now copy `livekit_room_name`, `turn_id`, and the opaque participant identity into the outbox in the same transaction. Keep the outbox independent of group and membership foreign keys, and add/retain PostgreSQL tests for every lifecycle path.
 3. The worker query now returns `livekit_room_name` and passes it unchanged to the adapter. Preserve regression tests proving it never derives the room name from `group_id`.
-4. Change the revocation adapter tests to assert that the exact stored turn-room name is passed through unchanged. Add a regression test proving that two turns in the same group have different room names and that a revocation for the first turn cannot target the second.
-5. Add a durable turn/session table or equivalent state machine recording group, unique room name, holder, lease ID, state (creating/active/ending/ended/failed), and timestamps. Enforce at most one active turn per group in PostgreSQL. A token may be issued only for an active turn after membership and group status are rechecked.
+4. PostgreSQL tests now assert that the exact room name and turn ID are copied into outbox jobs, that room names cannot be changed/deleted, that terminal turns cannot reopen, and that only one non-terminal turn exists per group. Worker integration tests assert the exact stored room name reaches the adapter. Still add a sequential two-turn isolation test against a real LiveKit server.
+5. The durable `group_audio_turns` table, one-open-turn-per-group index, immutable room/binding triggers, and legal state-transition guard now exist. Implement the repository methods that create/activate/end turns transactionally with the floor lease, and issue tokens only for an active turn after group and membership are rechecked.
 6. Make turn creation idempotent and race-safe. A retry after a network timeout must return the same turn only when the same authenticated request/idempotency key is proven; it must not create two active turns.
 7. Ensure ending a turn permanently prevents new tokens for that turn. Never reuse a room name, even if LiveKit reports that the room no longer exists. Cleanup must not be the security boundary.
 8. Rework revocation semantics: ending a turn should revoke the old speaker and preserve the old room identity in the outbox, but the next turn may be authorized only after the database confirms that the previous turn is ended and no conflicting active turn exists. The security argument for old-token isolation must rely on distinct, never-reused room names and room-scoped grants, not on successful room deletion.
 
-Migration 009 now supplies room-name and turn-ID columns on both the floor lease and outbox, backfills legacy rows to their former `group_id::text` room, and changes the worker to use the exact persisted room name. The floor repository still does not create or activate a turn row, and no endpoint writes these fields during a real claim. This remains incomplete groundwork, not a production vulnerability in an enabled audio feature: no audio endpoints or token issuance flow currently exist.
+Migration 009 now supplies the durable turn table, room-name and turn-ID columns on both the floor lease and outbox, legacy room backfill, immutable room/binding protections, and legal lifecycle transitions. The worker uses the exact persisted room name. The floor repository still does not create or activate a turn row, and no endpoint writes these fields during a real claim. This remains incomplete groundwork, not a production vulnerability in an enabled audio feature: no audio endpoints or token issuance flow currently exist.
 
 
 ## Per-turn room schema and worker update (migration 009)
