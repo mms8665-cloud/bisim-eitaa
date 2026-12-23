@@ -99,8 +99,8 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     assert.notEqual(next.roomName, created.roomName, "a later turn must never reuse the previous room name");
     assert.notEqual(next.turnId, created.turnId);
   } finally {
-    await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[ownerId, firstId, secondId]]).catch(() => {});
     await pool.end();
   }
