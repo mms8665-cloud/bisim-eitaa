@@ -64,7 +64,7 @@ EXECUTE FUNCTION protect_group_audio_turn_room_identity();
 CREATE OR REPLACE FUNCTION protect_group_audio_turn_lifecycle()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-AS $
+AS $$
 BEGIN
   IF NEW.turn_id IS DISTINCT FROM OLD.turn_id
      OR NEW.group_id IS DISTINCT FROM OLD.group_id
@@ -86,7 +86,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS group_audio_turn_lifecycle_guard ON group_audio_turns;
 CREATE TRIGGER group_audio_turn_lifecycle_guard
