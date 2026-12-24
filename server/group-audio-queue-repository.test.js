@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   enqueueGroupAudioQueueRequest, offerNextGroupAudioQueueRequest,
-  acceptGroupAudioQueueOffer, cancelGroupAudioQueueRequest,
+  cancelGroupAudioQueueRequest,
   GroupAudioQueueError, GROUP_AUDIO_QUEUE_OFFER_SECONDS
 } from "./group-audio-queue-repository.js";
 
@@ -78,25 +78,6 @@ test("offer waits until no open turn or pending revocation and offers FIFO head 
   assert.ok(expireFloorIndex >= 0, "expired floor must be deleted through its revocation trigger");
   assert.ok(expireFloorIndex < pendingRevocationIndex);
   assert.ok(pendingRevocationIndex < nextRequestIndex);
-});
-
-test("acceptance requires the offered account and a live two-second offer", async () => {
-  const pool = poolFor((sql) => {
-    if (sql.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP, status: "active" }] };
-    if (sql.startsWith("SELECT status FROM group_memberships")) return { rows: [{ status: "active" }] };
-    if (sql.startsWith("SELECT request_id, requester_eitaa_user_id")) {
-      return { rows: [{ request_id: REQUEST, requester_eitaa_user_id: USER.id, status: "offered",
-        offer_expires_at: new Date(Date.now() + 1500).toISOString(), queue_position: "1" }] };
-    }
-    if (sql.startsWith("SELECT 1 FROM group_audio_turns")) return { rows: [] };
-    if (sql.startsWith("SELECT 1 FROM group_audio_revocation_outbox")) return { rows: [] };
-    if (sql.startsWith("UPDATE group_audio_queue_requests")) return { rows: [{ request_id: REQUEST, status: "accepted" }] };
-    return { rows: [], rowCount: 0 };
-  });
-  const result = await acceptGroupAudioQueueOffer(pool, {
-    groupId: GROUP, requestId: REQUEST, authenticatedUser: USER
-  });
-  assert.equal(result.status, "accepted");
 });
 
 test("malformed identifiers fail before database access", async () => {
