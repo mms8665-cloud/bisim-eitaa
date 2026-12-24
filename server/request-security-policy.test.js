@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createCsrfToken } from "./csrf-protection.js";
-import { evaluateCookieRequestSecurity } from "./request-security-policy.js";
+import {
+  countRequestSecurityHeaders,
+  evaluateCookieRequestSecurity
+} from "./request-security-policy.js";
 
 const origin = "https://mms8665-cloud.github.io";
 const allowedOrigins = new Set([origin]);
@@ -62,4 +65,25 @@ test("unknown, lowercase and dangerous methods are rejected", () => {
 test("invalid security configuration fails closed", () => {
   assert.equal(evaluate({ csrfSecret: "short" }).reason, "csrf_not_configured");
   assert.equal(evaluate({ allowedOrigins: null }).reason, "origin_not_allowed");
+});
+
+test("raw header counter detects duplicate Origin, CSRF and method override headers", () => {
+  assert.deepEqual(countRequestSecurityHeaders([
+    "Host", "api.example.test",
+    "Origin", origin,
+    "origin", origin,
+    "X-CSRF-Token", csrfToken,
+    "x-csrf-token", csrfToken,
+    "X-HTTP-Method-Override", "DELETE"
+  ]), {
+    originHeaderCount: 2,
+    csrfHeaderCount: 2,
+    methodOverrideHeaderCount: 1
+  });
+});
+
+test("raw header counter fails closed on malformed input", () => {
+  assert.equal(countRequestSecurityHeaders(null), null);
+  assert.equal(countRequestSecurityHeaders(["Origin"]), null);
+  assert.equal(countRequestSecurityHeaders(["Origin", 42]), null);
 });
