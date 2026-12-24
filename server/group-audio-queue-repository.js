@@ -120,7 +120,7 @@ export async function offerNextGroupAudioQueueRequest(pool, input) {
 
     await client.query(
       `UPDATE group_audio_queue_requests
-       SET status = 'expired', updated_at = NOW()
+       SET status = 'expired', offered_at = NULL, offer_expires_at = NULL, updated_at = NOW()
        WHERE group_id = $1 AND status = 'offered' AND offer_expires_at <= NOW()`,
       [groupId]
     );
@@ -196,13 +196,7 @@ export async function acceptGroupAudioQueueOffer(pool, input) {
       throw new GroupAudioQueueError("queue_offer_not_for_actor");
     }
     if (row.status !== "offered") throw new GroupAudioQueueError("queue_offer_not_active");
-    if (!row.offer_expires_at || new Date(row.offer_expires_at).getTime() <= Date.now()) {
-      await client.query(
-        "UPDATE group_audio_queue_requests SET status = 'expired', updated_at = NOW() WHERE request_id = $1",
-        [requestId]
-      );
-      throw new GroupAudioQueueError("queue_offer_expired");
-    }
+    if (!row.offer_expires_at) throw new GroupAudioQueueError("queue_offer_expired");
     await assertQueueCanAdvance(client, groupId);
     const accepted = await client.query(
       `UPDATE group_audio_queue_requests
@@ -231,7 +225,7 @@ export async function cancelGroupAudioQueueRequest(pool, input) {
   const actorId = userId(input?.authenticatedUser);
   const result = await pool.query(
     `UPDATE group_audio_queue_requests
-     SET status = 'cancelled', updated_at = NOW()
+     SET status = 'cancelled', offered_at = NULL, offer_expires_at = NULL, updated_at = NOW()
      WHERE request_id = $1 AND group_id = $2
        AND requester_eitaa_user_id = $3
        AND status IN ('queued', 'offered')
