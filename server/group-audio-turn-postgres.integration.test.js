@@ -183,3 +183,54 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     await pool.end();
   }
 });
+
+
+test("PostgreSQL refuses to activate a turn after its speaker participant is revoked", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({ databaseUrl: process.env.DATABASE_URL, sslMode: "disable" });
+  const groupId = crypto.randomUUID();
+  const ownerId = newUserId(), speakerId = newUserId();
+  try {
+    await runMigrations(pool);
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Owner'), ($2, 'Speaker')",
+      [ownerId, speakerId]
+    );
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id, max_members, status)
+       VALUES ($1, 'Revoked speaker activation test', 'factory', 'private', $2, $2, 20, 'active')`,
+      [groupId, ownerId]
+    );
+    await pool.query(
+      `INSERT INTO group_memberships (group_id, eitaa_user_id, role, status)
+       VALUES ($1, $2, 'owner', 'active'), ($1, $3, 'member', 'active')`,
+      [groupId, ownerId, speakerId]
+    );
+    const turn = await createGroupAudioTurn(pool, {
+      groupId, idempotencyKey: crypto.randomUUID(), authenticatedUser: { id: speakerId }
+    });
+    await pool.query(
+      `UPDATE group_audio_turn_participants
+       SET state = 'revoking', updated_at = NOW()
+       WHERE turn_id = $1 AND role = 'speaker' AND state = 'active'`,
+      [turn.turnId]
+    );
+    await assert.rejects(activateGroupAudioTurn(pool, {
+      groupId, turnId: turn.turnId, leaseId: turn.leaseId,
+      authenticatedUser: { id: speakerId }
+    }), error => error instanceof GroupAudioTurnError && error.code === "speaker_participant_not_active");
+    const turnState = await pool.query("SELECT state FROM group_audio_turns WHERE turn_id = $1", [turn.turnId]);
+    assert.equal(turnState.rows[0].state, "creating");
+    const revocation = await pool.query(
+      "SELECT state, participant_identity FROM group_audio_revocation_outbox WHERE lease_id = $1",
+      [turn.leaseId]
+    );
+    assert.equal(revocation.rowCount, 1);
+    assert.equal(revocation.rows[0].state, "pending");
+    assert.equal(revocation.rows[0].participant_identity, turn.participantIdentity);
+  } finally {
+    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[ownerId, speakerId]]).catch(() => {});
+    await pool.end();
+  }
+});
