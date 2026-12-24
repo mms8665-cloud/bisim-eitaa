@@ -49,6 +49,9 @@ export function createGroupAudioApiService({
         groupId, idempotencyKey, authenticatedUser
       }, { provisionRoom, createTurn });
       const issued = await tokenFor(groupId, turn.turnId, authenticatedUser);
+      if (issued.role !== "speaker" || issued.roomName !== turn.roomName) {
+        throw new LiveKitTokenIssuerError("audio_speaker_token_binding_mismatch");
+      }
       return {
         turnId: turn.turnId,
         leaseId: turn.leaseId,
