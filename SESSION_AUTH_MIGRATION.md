@@ -79,3 +79,17 @@ If third-party cookies are unavailable or unreliable, prefer a same-site HTTPS d
 ## Current status
 
 This document and the cookie helper are preparation only. No cookie is currently issued or read by the running API. Queue and audio handlers remain unmounted, and production audio is not enabled.
+
+## Isolated request-security policy helper
+
+`server/request-security-policy.js` now exports `evaluateCookieRequestSecurity(...)` as a pure policy function for a future HTTP adapter. It:
+
+- Allows only the explicit method set: GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE.
+- Requires exactly one canonical HTTPS Origin that exactly matches the configured allowlist.
+- Rejects duplicate Origin/CSRF header counts and any method-override header.
+- Requires a valid session-bound CSRF token for POST, PUT, PATCH, and DELETE.
+- Fails closed when the session token or CSRF secret is missing/invalid.
+
+The adapter must count headers from Node's `request.rawHeaders`; normalized `request.headers` alone is not sufficient for detecting duplicates. The helper does not parse cookies, authenticate a database session, issue CORS headers, or inspect a live HTTP request. It is not imported by `server.js` and does not change current Bearer authentication.
+
+Unit tests were added in `server/request-security-policy.test.js`, and the backend syntax-check script includes both new files. GitHub Actions did not return a workflow run for the latest contents-API commit, so CI/test execution is not confirmed. Treat this as code added and refetched from `main`, not as a tested or deployed security control.
