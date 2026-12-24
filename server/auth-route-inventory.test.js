@@ -9,14 +9,14 @@ const [server, client, inventory] = await Promise.all([
 ]);
 
 const expectedRegexRoutes = [
-  String.raw`^\\/api\\/v1\\/groups\\/([^/]+)\\/invites$`,
-  String.raw`^\\/api\\/v1\\/groups\\/([^/]+)\\/requests\\/([^/]+)\\/decision$`,
-  String.raw`^\\/api\\/v1\\/groups\\/([^/]+)\\/requests$`,
-  String.raw`^\\/api\\/v1\\/groups\\/([^/]+)\\/leave$`,
-  String.raw`^\\/api\\/v1\\/groups\\/([^/]+)\\/removed-members$`,
-  String.raw`^\\/api\\/v1\\/groups\\/([^/]+)\\/banned-members$`,
-  String.raw`^\\/api\\/v1\\/groups\\/([^/]+)\\/members\\/([^/]+)\\/action$`,
-  String.raw`^\\/api\\/v1\\/groups\\/([^/]+)\\/members$`
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/invites$`,
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/requests\/([^/]+)\/decision$`,
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/requests$`,
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/leave$`,
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/removed-members$`,
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/banned-members$`,
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/members\/([^/]+)\/action$`,
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/members$`
 ];
 
 const expectedExactRoutes = [
