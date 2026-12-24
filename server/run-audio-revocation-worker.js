@@ -42,9 +42,9 @@ try {
   requiredEnvironment("LIVEKIT_API_SECRET");
 
   const pollIntervalMs = positiveIntegerEnvironment("AUDIO_REVOCATION_POLL_MS", 2000, 250, 60_000);
-  const batchSize = positiveIntegerEnvironment("AUDIO_REVOCATION_BATCH_SIZE", 10, 1, 100);
+  const batchSize = positiveIntegerEnvironment("AUDIO_REVOCATION_BATCH_SIZE", 1, 1, 2);
   const visibilityTimeoutSeconds = positiveIntegerEnvironment(
-    "AUDIO_REVOCATION_VISIBILITY_SECONDS", 60, 10, 3600
+    "AUDIO_REVOCATION_VISIBILITY_SECONDS", 90, 60, 3600
   );
 
   pool = await createDatabasePool();
