@@ -134,6 +134,14 @@ export async function createGroupAudioTurn(pool, input) {
     if (!inserted.rows[0]) throw new GroupAudioTurnError("floor_busy");
 
     await client.query(
+      `INSERT INTO group_audio_turn_participants
+        (participant_id, turn_id, group_id, lease_id, room_name,
+         member_eitaa_user_id, participant_identity, role)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'speaker')`,
+      [crypto.randomUUID(), turnId, groupId, leaseId, roomName, userId, participantIdentity]
+    );
+
+    await client.query(
       `INSERT INTO group_audio_turn_requests
         (request_key, group_id, requester_eitaa_user_id, turn_id)
        VALUES ($1, $2, $3, $4)`,
@@ -246,6 +254,75 @@ export async function endGroupAudioTurn(pool, input) {
     if (!deleted.rows[0]) throw new GroupAudioTurnError("turn_floor_not_found");
     await client.query("COMMIT");
     return { groupId, turnId, ended: true, alreadyTerminal: false };
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+
+/**
+ * Registers an authenticated active member as a listener in the exact active
+ * turn. The opaque identity is generated only by the backend and is never
+ * derived from an Eitaa account identifier.
+ */
+export async function registerGroupAudioTurnListener(pool, input) {
+  validatePool(pool);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const turnId = normalizeUuid(input?.turnId, "invalid_turn_id");
+  const userId = normalizeUser(input?.authenticatedUser);
+  const participantId = crypto.randomUUID();
+  const participantIdentity = `bisim-${crypto.randomUUID()}`;
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await lockActiveGroupAndMember(client, groupId, userId);
+    const turn = await client.query(
+      `SELECT turn_id, lease_id, room_name, state
+       FROM group_audio_turns
+       WHERE turn_id = $1 AND group_id = $2
+       FOR UPDATE`,
+      [turnId, groupId]
+    );
+    if (!turn.rows[0] || turn.rows[0].state !== "active") {
+      throw new GroupAudioTurnError("turn_not_active");
+    }
+    const floor = await client.query(
+      `SELECT 1 FROM group_audio_floors
+       WHERE turn_id = $1 AND group_id = $2 AND lease_id = $3 AND expires_at > NOW()`,
+      [turnId, groupId, turn.rows[0].lease_id]
+    );
+    if (!floor.rows.length) throw new GroupAudioTurnError("turn_lease_not_active");
+
+    const inserted = await client.query(
+      `INSERT INTO group_audio_turn_participants
+        (participant_id, turn_id, group_id, lease_id, room_name,
+         member_eitaa_user_id, participant_identity, role)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'listener')
+       ON CONFLICT (turn_id, member_eitaa_user_id) DO NOTHING
+       RETURNING participant_id, turn_id, room_name, participant_identity, role, state`,
+      [participantId, turnId, groupId, turn.rows[0].lease_id,
+        turn.rows[0].room_name, userId, participantIdentity]
+    );
+    let participant = inserted.rows[0];
+    if (!participant) {
+      const prior = await client.query(
+        `SELECT participant_id, turn_id, room_name, participant_identity, role, state
+         FROM group_audio_turn_participants
+         WHERE turn_id = $1 AND member_eitaa_user_id = $2
+         FOR UPDATE`,
+        [turnId, userId]
+      );
+      participant = prior.rows[0];
+      if (!participant || participant.state !== "active") {
+        throw new GroupAudioTurnError("participant_not_active");
+      }
+    }
+    await client.query("COMMIT");
+    return { ...participant, replayed: !inserted.rows[0] };
   } catch (error) {
     await rollbackQuietly(client);
     throw error;
