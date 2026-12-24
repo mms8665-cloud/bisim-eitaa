@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { hashSessionToken } from "./sessions-repository.js";
 import { createCsrfToken } from "./csrf-protection.js";
 import { createCookieSessionAuthenticator } from "./cookie-session-auth.js";
 
@@ -55,9 +56,7 @@ test("valid cookie request resolves the DB session and returns only user data", 
   assert.equal(result.expiresAt.toISOString(), "2027-01-01T00:00:00.000Z");
   assert.equal(result.requiresCsrf, false);
   assert.equal(pool.calls.length, 1);
-  assert.deepEqual(pool.calls[0].values, [
-    (await import("node:crypto")).default.createHash("sha256").update(sessionToken).digest("hex")
-  ]);
+  assert.deepEqual(pool.calls[0].values, [hashSessionToken(sessionToken)]);
   assert.equal(JSON.stringify(result).includes(sessionToken), false);
 });
 
@@ -107,11 +106,18 @@ test("database errors are converted to a generic unavailable result", async () =
 });
 
 test("malformed session rows fail closed", async () => {
-  const pool = poolReturning({ id: 123, firstName: "User", username: null, expiresAt: new Date() });
-  const authenticate = createCookieSessionAuthenticator(pool, { allowedOrigins, csrfSecret });
-  assert.deepEqual(await authenticate(request()), {
-    ok: false, status: 503, error: "session_record_invalid"
-  });
+  const invalidRows = [
+    { id: 123, firstName: "User", username: null, expiresAt: new Date() },
+    { id: "eitaa-123", firstName: 123, username: null, expiresAt: new Date() },
+    { id: "eitaa-123", firstName: "User", username: 42, expiresAt: new Date() },
+    { id: "eitaa-123", firstName: "User", username: null, expiresAt: "not-a-date" }
+  ];
+  for (const row of invalidRows) {
+    const authenticate = createCookieSessionAuthenticator(poolReturning(row), { allowedOrigins, csrfSecret });
+    assert.deepEqual(await authenticate(request()), {
+      ok: false, status: 503, error: "session_record_invalid"
+    });
+  }
 });
 
 test("missing CSRF configuration fails closed for state-changing requests", async () => {
