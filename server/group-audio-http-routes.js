@@ -24,7 +24,8 @@ function errorStatus(code) {
   if ([
     "group_not_active", "floor_busy", "floor_revocation_pending",
     "idempotency_key_conflict", "turn_not_renewable", "turn_not_activatable",
-    "turn_not_active", "turn_floor_not_found", "turn_lease_not_active",
+    "turn_not_active", "turn_not_provisionable", "turn_lease_expired",
+    "turn_floor_not_found", "turn_lease_not_active",
     "participant_not_active", "speaker_participant_not_active",
     "audio_token_window_expired"
   ].includes(code)) return 409;
