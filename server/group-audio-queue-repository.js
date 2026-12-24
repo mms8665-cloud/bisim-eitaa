@@ -77,7 +77,7 @@ export async function enqueueGroupAudioQueueRequest(pool, input) {
       `SELECT request_id, queue_position, status, offered_at, offer_expires_at
        FROM group_audio_queue_requests
        WHERE group_id = $1 AND requester_eitaa_user_id = $2
-         AND status IN ('queued', 'offered', 'accepted')
+         AND status IN ('queued', 'offered', 'accepted', 'consumed')
        FOR UPDATE`,
       [groupId, actorId]
     );
@@ -171,51 +171,6 @@ export async function offerNextGroupAudioQueueRequest(pool, input) {
     if (!offered.rows[0]) throw new GroupAudioQueueError("queue_offer_race");
     await client.query("COMMIT");
     return { ...offered.rows[0], alreadyOffered: false };
-  } catch (error) {
-    await rollback(client);
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-/** Accepts only the offered member's explicit press within the two-second window. */
-export async function acceptGroupAudioQueueOffer(pool, input) {
-  validatePool(pool);
-  const groupId = uuid(input?.groupId, "invalid_group_id");
-  const requestId = uuid(input?.requestId, "invalid_request_id");
-  const actorId = userId(input?.authenticatedUser);
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await lockGroupAndMember(client, groupId, actorId);
-    const request = await client.query(
-      `SELECT request_id, requester_eitaa_user_id, status, offer_expires_at,
-              queue_position
-       FROM group_audio_queue_requests
-       WHERE request_id = $1 AND group_id = $2
-       FOR UPDATE`,
-      [requestId, groupId]
-    );
-    const row = request.rows[0];
-    if (!row) throw new GroupAudioQueueError("queue_request_not_found");
-    if (row.requester_eitaa_user_id !== actorId) {
-      throw new GroupAudioQueueError("queue_offer_not_for_actor");
-    }
-    if (row.status !== "offered") throw new GroupAudioQueueError("queue_offer_not_active");
-    if (!row.offer_expires_at) throw new GroupAudioQueueError("queue_offer_expired");
-    await assertQueueCanAdvance(client, groupId);
-    const accepted = await client.query(
-      `UPDATE group_audio_queue_requests
-       SET status = 'accepted', accepted_at = NOW(), updated_at = NOW()
-       WHERE request_id = $1 AND status = 'offered'
-         AND offer_expires_at > NOW()
-       RETURNING request_id, queue_position, status, accepted_at`,
-      [requestId]
-    );
-    if (!accepted.rows[0]) throw new GroupAudioQueueError("queue_offer_expired");
-    await client.query("COMMIT");
-    return accepted.rows[0];
   } catch (error) {
     await rollback(client);
     throw error;
