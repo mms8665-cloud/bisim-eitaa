@@ -99,6 +99,7 @@ export function evaluateCredentialedCorsRequest(request, {
     headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-CSRF-Token";
     headers["Access-Control-Max-Age"] = "600";
+    headers.Vary = "Origin, Access-Control-Request-Method, Access-Control-Request-Headers";
   }
   return { allowed: true, preflight, headers };
 }
