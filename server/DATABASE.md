@@ -10,7 +10,9 @@ The PostgreSQL schema is created by eleven ordered migrations:
 6. `migrations/006_invites_without_placeholder_users.sql`: removes the invitee foreign key so issuing an invitation does not create a placeholder user account.
 7. `migrations/007_group_audio_floor_leases.sql`: one current push-to-talk floor lease per group, bound to an existing membership.
 8. `migrations/008_durable_audio_revocation_outbox.sql`: durable revocation jobs that survive group and membership deletion.
-9. `migrations/009_per_turn_livekit_rooms.sql`: durable per-turn room identities, exact room names on leases/outbox jobs, legacy room-name backfill, and permanent room-name tombstones.\n10. `migrations/010_close_turn_on_floor_delete.sql`: terminalizes linked turns on every floor deletion, including membership/group cascades, after the revocation outbox has captured the old room identity.\n11. `migrations/011_idempotent_group_audio_turn_requests.sql`: persists account- and group-bound request keys so a retry returns the original turn instead of creating another.
+9. `migrations/009_per_turn_livekit_rooms.sql`: durable per-turn room identities, exact room names on leases/outbox jobs, legacy room-name backfill, and permanent room-name tombstones.
+10. `migrations/010_close_turn_on_floor_delete.sql`: terminalizes linked turns on every floor deletion, including membership/group cascades, after the revocation outbox has captured the old room identity.
+11. `migrations/011_idempotent_group_audio_turn_requests.sql`: persists account- and group-bound request keys so a retry returns the original turn instead of creating another.
 
 ## Scope
 
