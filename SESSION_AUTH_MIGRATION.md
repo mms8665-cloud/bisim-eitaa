@@ -156,3 +156,15 @@ This policy is not wired into `server.js`; current CORS behavior remains unchang
 - Separately confirms untrusted Origin and missing CSRF are rejected before database access.
 
 The integration test is included in `npm run check` and `npm run test:security`. It validates composition of the helper modules, not the live HTTP server: `server.js` remains unchanged, Bearer login/logout remain active, and no cookie or credentialed CORS policy is enabled in production. Real PostgreSQL, actual HTTP response/header behavior, final deployment origins, and Eitaa Android WebView third-party-cookie compatibility remain outstanding gates.
+
+
+## Credentialed CORS HTTP adapter (prepared, not mounted)
+
+`server/credentialed-cors-http-adapter.js` applies the pure CORS policy to a Node HTTP response:
+
+- Allowed non-preflight requests receive exact-origin credentialed CORS headers and continue to the route handler.
+- Valid preflight requests receive an empty `204` response.
+- Rejected requests receive a small JSON error response and never receive an allow-origin header.
+- Preflight responses vary on Origin, requested method, and requested headers so shared caches do not reuse an incompatible preflight result.
+
+The adapter is covered by dedicated tests and included in syntax/security checks. It is not imported by `server.js`; existing Bearer authentication and current CORS behavior remain unchanged. Do not mount it globally: cookie-authenticated routes must be integrated deliberately after the final HTTPS origins and Eitaa WebView cookie behavior are confirmed.
