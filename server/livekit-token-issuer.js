@@ -131,9 +131,7 @@ export function createLiveKitTokenIssuer({
 
       const turnDeadline = new Date(participant.turn_expires_at).getTime();
       const floorDeadline = new Date(participant.floor_expires_at).getTime();
-      const deadline = participant.role === "speaker"
-        ? Math.min(turnDeadline, floorDeadline)
-        : turnDeadline;
+      const deadline = Math.min(turnDeadline, floorDeadline);
       const ttlSeconds = Math.floor(
         (deadline - now()) / 1000
       ) - tokenSafetyMarginSeconds;
