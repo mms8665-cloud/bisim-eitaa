@@ -76,6 +76,12 @@ try {
       const code = typeof error?.code === "string" && /^[a-zA-Z0-9_.:-]{1,120}$/.test(error.code)
         ? error.code : "worker_iteration_failed";
       console.error(`audio_revocation_worker_iteration_error code=${code}`);
+    },
+    onProgress(progress) {
+      console.info(
+        `audio_revocation_worker_heartbeat batches=${progress.batches} claimed=${progress.claimed} ` +
+        `completed=${progress.completed} retried=${progress.retried} errors=${progress.errors}`
+      );
     }
   });
 
