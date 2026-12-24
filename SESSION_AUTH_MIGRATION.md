@@ -14,6 +14,21 @@ The API currently issues a random bearer session token from `POST /api/v1/auth/e
 
 The helper is deliberately not wired into `server.js`. It does not change login, logout, session lookup, CORS, or CSRF behavior by itself.
 
+## CSRF and Origin helper preparation
+
+`server/csrf-protection.js` provides two isolated helpers, but they are not yet called by the API:
+
+- `createCsrfToken(sessionToken, secret)` derives a 43-character HMAC-SHA256 value bound to one session. The secret must be server-only and at least 32 UTF-8 bytes.
+- `verifyCsrfToken(sessionToken, candidate, secret)` verifies the value with a constant-time comparison.
+- `isAllowedOrigin(origin, allowedOrigins)` accepts only an exact canonical HTTPS origin from an explicit allowlist. Missing, opaque, malformed, HTTP, and lookalike origins fail closed.
+- The browser header name is `X-CSRF-Token`.
+
+After cookie migration, the login response should expose only the CSRF value to JavaScript; the session token itself must be delivered only through the HttpOnly cookie. The frontend should keep the CSRF value in memory and attach it to every state-changing cookie-authenticated request. The API must validate both the exact Origin and the CSRF value against the session cookie. Do not put either token in a URL.
+
+Changing the CSRF secret invalidates the CSRF values for existing sessions and requires clients to obtain fresh values. Keep the secret stable and private; do not commit it or put it in frontend configuration.
+
+These helpers are preparation only. They do not issue cookies, authenticate requests, enforce Origin checks, or block CSRF until they are deliberately integrated and tested across every state-changing route.
+
 ## Required deployment decisions
 
 Before enabling cookies, record the final HTTPS API origin and the exact HTTPS frontend origins. Do not use wildcard origins with credentialed requests.
