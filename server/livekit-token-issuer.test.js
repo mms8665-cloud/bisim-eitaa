@@ -123,7 +123,7 @@ test("listener token explicitly denies audio, video and data publishing", async 
   assert.equal(claims.video.canPublishData, false);
   assert.equal(Object.hasOwn(claims.video, "canPublishSources"), false);
   assert.equal(result.role, "listener");
-  assert.equal(result.tokenTtlSeconds, 24);
+  assert.equal(result.tokenTtlSeconds, 11, "listener token must not outlive the 12-second floor lease");
 });
 
 test("authorization query locks exact live records and checks durable revocation", async () => {
