@@ -132,10 +132,35 @@ test("ambiguous provisioning failure never activates the turn", async () => {
 });
 
 test("active idempotent replay does not provision or reactivate", async () => {
-  const activeTurn = { ...turn, state: "active", replayed: true };
+  const activeTurn = { ...turn, state: "active", speakerParticipantState: "active", replayed: true };
   const deps = dependencies({ created: activeTurn });
   const result = await provisionAndActivateGroupAudioTurn("pool", input, deps);
   assert.equal(result.state, "active");
+  assert.equal(deps.calls.provision.length, 0);
+  assert.equal(deps.calls.activate.length, 0);
+});
+
+test("active idempotent replay fails closed when the lease has expired", async () => {
+  const activeTurn = {
+    ...turn, state: "active", speakerParticipantState: "active",
+    expiresAt: "2026-12-24T09:59:59.000Z", replayed: true
+  };
+  const deps = dependencies({ created: activeTurn });
+  await assert.rejects(
+    provisionAndActivateGroupAudioTurn("pool", input, deps),
+    error => error instanceof GroupAudioTurnError && error.code === "turn_lease_expired"
+  );
+  assert.equal(deps.calls.provision.length, 0);
+  assert.equal(deps.calls.activate.length, 0);
+});
+
+test("active idempotent replay fails closed when speaker is no longer active", async () => {
+  const activeTurn = { ...turn, state: "active", speakerParticipantState: "revoking", replayed: true };
+  const deps = dependencies({ created: activeTurn });
+  await assert.rejects(
+    provisionAndActivateGroupAudioTurn("pool", input, deps),
+    error => error instanceof GroupAudioTurnError && error.code === "speaker_participant_not_active"
+  );
   assert.equal(deps.calls.provision.length, 0);
   assert.equal(deps.calls.activate.length, 0);
 });
