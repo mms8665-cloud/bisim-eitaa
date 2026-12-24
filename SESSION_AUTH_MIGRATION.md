@@ -106,3 +106,16 @@ Unit tests were added in `server/request-security-policy.test.js`, and the backe
 - Returns the session token only to its server-side caller after policy checks pass; the caller must still validate it against the database with `findSessionUser()`.
 
 The adapter is not mounted or imported by `server.js`. It does not set CORS headers, issue cookies, query the database, or change Bearer authentication. Preflight handling and production Origin/CORS configuration remain separate deployment work. Tests cover valid requests, missing/duplicate cookie headers, malformed cookies, and the underlying policy.
+
+
+## Isolated cookie session database authenticator
+
+`server/cookie-session-auth.js` now exports `createCookieSessionAuthenticator(pool, options)`. The returned async request authenticator:
+
+- Calls `authorizeCookieHttpRequest` first, so malformed/duplicate security headers, untrusted Origin, invalid cookie, and missing/invalid CSRF are rejected before database access.
+- Resolves the cookie token through the existing `findSessionUser` repository method. The repository hashes the token before querying and only returns non-revoked, unexpired sessions.
+- Returns the authenticated user and database expiry, but never returns the raw session token.
+- Converts lookup failures and malformed database rows into generic unavailable results without exposing database errors.
+- Is covered by `cookie-session-auth.test.js`, included in the server syntax checks and `npm run test:security`.
+
+This is still an isolated adapter only. It is not imported by `server.js`, no cookie is issued or read by the live API, the frontend continues using its in-memory Bearer token, and the current CORS behavior is unchanged. Do not mount it until the final API/frontend origins, credentialed CORS and preflight handling, Eitaa Android WebView cookie behavior, login/logout cookie lifecycle, and every authenticated route have been tested together.
