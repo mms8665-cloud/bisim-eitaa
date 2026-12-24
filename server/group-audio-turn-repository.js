@@ -62,6 +62,9 @@ export async function createGroupAudioTurn(pool, input) {
   const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
   const userId = normalizeUser(input?.authenticatedUser);
   const idempotencyKey = normalizeUuid(input?.idempotencyKey, "invalid_idempotency_key");
+  const queueRequestId = input?.queueRequestId == null
+    ? null
+    : normalizeUuid(input.queueRequestId, "invalid_queue_request_id");
   const turnId = crypto.randomUUID();
   const leaseId = crypto.randomUUID();
   const roomName = `bisim-turn-${crypto.randomUUID()}`;
@@ -100,6 +103,19 @@ export async function createGroupAudioTurn(pool, input) {
       if (row.group_id !== groupId || row.requester_eitaa_user_id !== userId) {
         throw new GroupAudioTurnError("idempotency_key_conflict");
       }
+      if (queueRequestId) {
+        const queueReplay = await client.query(
+          `SELECT turn_id, status FROM group_audio_queue_requests
+           WHERE request_id = $1 AND group_id = $2 AND requester_eitaa_user_id = $3
+           FOR UPDATE`,
+          [queueRequestId, groupId, userId]
+        );
+        const queueRow = queueReplay.rows[0];
+        if (!queueRow || queueRow.turn_id !== row.turn_id ||
+            !["consumed", "completed"].includes(queueRow.status)) {
+          throw new GroupAudioTurnError("idempotency_key_conflict");
+        }
+      }
       await client.query("COMMIT");
       return {
         groupId, turnId: row.turn_id, leaseId: row.lease_id,
@@ -108,6 +124,32 @@ export async function createGroupAudioTurn(pool, input) {
         speakerParticipantState: row.speaker_participant_state ?? null,
         replayed: true
       };
+    }
+
+    if (queueRequestId) {
+      const queued = await client.query(
+        `SELECT request_id, requester_eitaa_user_id, status
+         FROM group_audio_queue_requests
+         WHERE request_id = $1 AND group_id = $2
+         FOR UPDATE`,
+        [queueRequestId, groupId]
+      );
+      const queueRow = queued.rows[0];
+      if (!queueRow) throw new GroupAudioTurnError("queue_request_not_found");
+      if (queueRow.requester_eitaa_user_id !== userId) {
+        throw new GroupAudioTurnError("queue_offer_not_for_actor");
+      }
+      if (queueRow.status !== "offered") {
+        throw new GroupAudioTurnError("queue_offer_not_active");
+      }
+      const accepted = await client.query(
+        `UPDATE group_audio_queue_requests
+         SET status = 'accepted', accepted_at = NOW(), updated_at = NOW()
+         WHERE request_id = $1 AND status = 'offered' AND offer_expires_at > NOW()
+         RETURNING request_id`,
+        [queueRequestId]
+      );
+      if (!accepted.rows[0]) throw new GroupAudioTurnError("queue_offer_expired");
     }
 
     // Expiration is a revocation event, not permission to silently replace a
@@ -159,6 +201,18 @@ export async function createGroupAudioTurn(pool, input) {
        VALUES ($1, $2, $3, $4)`,
       [idempotencyKey, groupId, userId, turnId]
     );
+
+    if (queueRequestId) {
+      const consumed = await client.query(
+        `UPDATE group_audio_queue_requests
+         SET status = 'consumed', turn_id = $2,
+             offered_at = NULL, offer_expires_at = NULL, updated_at = NOW()
+         WHERE request_id = $1 AND status = 'accepted'
+         RETURNING request_id`,
+        [queueRequestId, turnId]
+      );
+      if (!consumed.rows[0]) throw new GroupAudioTurnError("queue_offer_not_active");
+    }
 
     await client.query("COMMIT");
     return {
