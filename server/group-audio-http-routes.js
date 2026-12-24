@@ -101,7 +101,7 @@ export async function handleGroupAudioHttpRequest({
       result = await audioService.start({
         groupId, idempotencyKey: body.idempotencyKey, authenticatedUser: user
       });
-      sendJson(response, 201, { ok: true, turn: result });
+      sendJson(response, result?.replayed === true ? 200 : 201, { ok: true, turn: result });
       return true;
     }
 
