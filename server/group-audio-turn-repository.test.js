@@ -7,7 +7,7 @@ const TURN_ID = "223e4567-e89b-42d3-a456-426614174000";
 const LEASE_ID = "323e4567-e89b-42d3-a456-426614174000";
 const REQUEST_KEY = "423e4567-e89b-42d3-a456-426614174000";
 
-function makePool({ pending = false, floor = true, turnState = "creating", priorRows = [] } = {}) {
+function makePool({ pending = false, floor = true, turnState = "creating", priorRows = [], speakerParticipantActive = true } = {}) {
   const calls = [];
   const client = {
     async query(sql, values = []) {
@@ -15,6 +15,7 @@ function makePool({ pending = false, floor = true, turnState = "creating", prior
       calls.push({ sql: normalized, values });
       if (normalized.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP_ID, status: "active" }] };
       if (normalized.startsWith("SELECT status FROM group_memberships")) return { rows: [{ status: "active" }] };
+      if (normalized.startsWith("SELECT participant_id FROM group_audio_turn_participants")) return { rows: speakerParticipantActive ? [{ participant_id: "speaker-participant" }] : [] };
       if (normalized.startsWith("SELECT request.group_id")) return { rows: priorRows };
       if (normalized.startsWith("SELECT 1 FROM group_audio_revocation_outbox")) return { rows: pending ? [{ "?column?": 1 }] : [] };
       if (normalized.startsWith("INSERT INTO group_audio_floors")) return { rows: [{ expires_at: "2026-12-23T00:00:12Z" }] };
@@ -108,7 +109,20 @@ test("activation requires the exact active member, turn, lease and unexpired flo
   assert.equal(result.state, "active");
   const update = pool.calls.find(x => x.sql.startsWith("UPDATE group_audio_turns AS turn"));
   assert.match(update.sql, /floor\.expires_at > NOW\(\)/);
+  assert.match(update.sql, /participant\\.role = 'speaker'/);
+  assert.match(update.sql, /participant\\.state = 'active'/);
+  const speakerLock = pool.calls.find(x => x.sql.startsWith("SELECT participant_id FROM group_audio_turn_participants"));
+  assert.deepEqual(speakerLock.values, [TURN_ID, GROUP_ID, LEASE_ID, "speaker"]);
   assert.deepEqual(update.values, [TURN_ID, GROUP_ID, LEASE_ID, "speaker"]);
+});
+
+test("activation rejects a speaker whose participant registry row is not active", async () => {
+  const pool = makePool({ speakerParticipantActive: false });
+  await assert.rejects(activateGroupAudioTurn(pool, {
+    groupId: GROUP_ID, turnId: TURN_ID, leaseId: LEASE_ID, authenticatedUser: { id: "speaker" }
+  }), error => error instanceof GroupAudioTurnError && error.code === "speaker_participant_not_active");
+  assert.ok(!pool.calls.some(x => x.sql.startsWith("UPDATE group_audio_turns AS turn")));
+  assert.ok(pool.calls.some(x => x.sql === "ROLLBACK"));
 });
 
 test("activation rejects a missing or expired floor", async () => {
