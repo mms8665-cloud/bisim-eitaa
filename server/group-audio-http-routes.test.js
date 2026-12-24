@@ -134,3 +134,19 @@ test("maps stale or terminal turn states to conflict and missing turns to not fo
     assert.equal(h.calls[0].payload.error, code);
   }
 });
+
+test("classifies invalid authenticated identities as forbidden and corrupted participant bindings as unavailable", async () => {
+  const cases = [
+    ["invalid_authenticated_user", 403],
+    ["audio_participant_binding_invalid", 503]
+  ];
+  for (const [code, expectedStatus] of cases) {
+    const h = harness({
+      pathname: `/api/v1/groups/${groupId}/audio/turns/${turnId}/listen`,
+      service: { listen: async () => { throw Object.assign(new Error(code), { code }); } }
+    });
+    await h.run();
+    assert.equal(h.calls[0].status, expectedStatus, code);
+    assert.equal(h.calls[0].payload.error, code);
+  }
+});
