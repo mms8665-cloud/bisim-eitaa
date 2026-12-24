@@ -25,7 +25,7 @@ export async function claimAudioRevocationJobs(pool, {
   try {
     const result = await client.query(
       `WITH due_jobs AS (
-         SELECT lease_id
+         SELECT revocation_id
          FROM group_audio_revocation_outbox
          WHERE
            (state IN ('pending', 'retry') AND next_attempt_at <= NOW())
@@ -42,8 +42,8 @@ export async function claimAudioRevocationJobs(pool, {
            claim_token = gen_random_uuid(),
            updated_at = NOW()
        FROM due_jobs
-       WHERE job.lease_id = due_jobs.lease_id
-       RETURNING job.lease_id, job.group_id, job.participant_identity,
+       WHERE job.revocation_id = due_jobs.revocation_id
+       RETURNING job.revocation_id, job.lease_id, job.group_id, job.participant_identity,
                  job.livekit_room_name, job.turn_id, job.claim_token, job.attempts`,
       [batchSize, visibilityTimeoutSeconds]
     );
@@ -53,20 +53,31 @@ export async function claimAudioRevocationJobs(pool, {
   }
 }
 
-export async function completeAudioRevocationJob(pool, { leaseId, claimToken }) {
+export async function completeAudioRevocationJob(pool, { revocationId, claimToken }) {
   validatePool(pool);
   const result = await pool.query(
-    `UPDATE group_audio_revocation_outbox
-     SET state = 'completed', completed_at = NOW(), claimed_at = NULL,
-         claim_token = NULL, last_error_code = NULL, updated_at = NOW()
-     WHERE lease_id = $1 AND state = 'processing' AND claim_token = $2
-     RETURNING lease_id`,
-    [leaseId, claimToken]
+    `WITH completed AS (
+       UPDATE group_audio_revocation_outbox
+       SET state = 'completed', completed_at = NOW(), claimed_at = NULL,
+           claim_token = NULL, last_error_code = NULL, updated_at = NOW()
+       WHERE revocation_id = $1 AND state = 'processing' AND claim_token = $2
+       RETURNING revocation_id, participant_id
+     ),
+     participant_update AS (
+       UPDATE group_audio_turn_participants AS participant
+       SET state = 'revoked', revoked_at = NOW(), updated_at = NOW()
+       FROM completed
+       WHERE participant.participant_id = completed.participant_id
+         AND participant.state = 'revoking'
+       RETURNING participant.participant_id
+     )
+     SELECT revocation_id FROM completed`,
+    [revocationId, claimToken]
   );
-  return result.rowCount === 1;
+  return result.rowCount === 1;;
 }
 
-export async function retryAudioRevocationJob(pool, { leaseId, claimToken, errorCode }) {
+export async function retryAudioRevocationJob(pool, { revocationId, claimToken, errorCode }) {
   validatePool(pool);
   const normalizedCode = typeof errorCode === "string" && ERROR_CODE_PATTERN.test(errorCode)
     ? errorCode : "revocation_failed";
@@ -76,9 +87,9 @@ export async function retryAudioRevocationJob(pool, { leaseId, claimToken, error
          next_attempt_at = NOW() + make_interval(secs => LEAST($3, $4 * POWER(2, LEAST(attempts - 1, 10)))),
          claimed_at = NULL, claim_token = NULL,
          last_error_code = $5, updated_at = NOW()
-     WHERE lease_id = $1 AND state = 'processing' AND claim_token = $2
-     RETURNING lease_id`,
-    [leaseId, claimToken, MAX_RETRY_SECONDS, BASE_RETRY_SECONDS, normalizedCode]
+     WHERE revocation_id = $1 AND state = 'processing' AND claim_token = $2
+     RETURNING revocation_id`,
+    [revocationId, claimToken, MAX_RETRY_SECONDS, BASE_RETRY_SECONDS, normalizedCode]
   );
   return result.rowCount === 1;
 }
@@ -99,11 +110,11 @@ export async function processAudioRevocationBatch(pool, revokeParticipant, optio
       const result = await revokeParticipant({
         roomName: job.livekit_room_name,
         participantIdentity: job.participant_identity,
-        idempotencyKey: job.lease_id
+        idempotencyKey: job.revocation_id
       });
       if (result?.confirmed !== true) throw Object.assign(new Error("revocation_not_confirmed"), { code: "revocation_not_confirmed" });
       const completed = await completeAudioRevocationJob(pool, {
-        leaseId: job.lease_id, claimToken: job.claim_token
+        revocationId: job.revocation_id, claimToken: job.claim_token
       });
       if (completed) summary.completed += 1;
       else summary.staleClaims += 1;
