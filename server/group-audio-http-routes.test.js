@@ -110,3 +110,25 @@ test("unmatched path is left for the main router and unsupported method is rejec
   await wrongMethod.run();
   assert.equal(wrongMethod.calls[0].status, 405);
 });
+
+test("maps stale or terminal turn states to conflict and missing turns to not found", async () => {
+  const cases = [
+    ["turn_not_found", 404],
+    ["turn_not_active", 409],
+    ["turn_not_activatable", 409],
+    ["turn_not_renewable", 409],
+    ["turn_floor_not_found", 409],
+    ["turn_lease_not_active", 409],
+    ["participant_not_active", 409],
+    ["speaker_participant_not_active", 409]
+  ];
+  for (const [code, expectedStatus] of cases) {
+    const h = harness({
+      pathname: `/api/v1/groups/${groupId}/audio/turns/${turnId}/listen`,
+      service: { listen: async () => { throw Object.assign(new Error(code), { code }); } }
+    });
+    await h.run();
+    assert.equal(h.calls[0].status, expectedStatus, code);
+    assert.equal(h.calls[0].payload.error, code);
+  }
+});
