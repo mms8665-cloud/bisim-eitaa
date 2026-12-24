@@ -7,6 +7,7 @@ import { createGroupAudioTurn, endGroupAudioTurn, GroupAudioTurnError } from "./
 import {
   enqueueGroupAudioQueueRequest,
   offerNextGroupAudioQueueRequest,
+  getGroupAudioQueueRequestStatus,
   GroupAudioQueueError
 } from "./group-audio-queue-repository.js";
 
@@ -58,6 +59,13 @@ test("PostgreSQL audio queue preserves FIFO order, two-second offers and account
     const replay = await offerNextGroupAudioQueueRequest(pool, { groupId });
     assert.equal(replay.request_id, first.request_id);
     assert.equal(replay.alreadyOffered, true);
+
+    const secondStatus = await getGroupAudioQueueRequestStatus(pool, {
+      groupId, authenticatedUser: { id: secondId }
+    });
+    assert.equal(secondStatus.status, "queued");
+    assert.equal(secondStatus.position, 2);
+    assert.equal(Object.hasOwn(secondStatus, "requester_eitaa_user_id"), false);
 
     await assert.rejects(createGroupAudioTurn(pool, {
       groupId,
