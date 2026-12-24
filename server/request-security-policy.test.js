@@ -108,7 +108,7 @@ test("HTTP adapter rejects missing or duplicate cookie headers and invalid cooki
     rawHeaders: ["Origin", origin, "Cookie", `__Host-bisim_session=${sessionToken}`],
     headers: { origin, cookie: `__Host-bisim_session=${sessionToken}` }
   };
-  assert.equal(authorizeCookieHttpRequest({ ...base, rawHeaders: ["Origin", origin] }, { allowedOrigins, csrfSecret }).reason, "session_required");
+  assert.equal(authorizeCookieHttpRequest({ ...base, rawHeaders: ["Origin", origin] }, { allowedOrigins, csrfSecret }).reason, "cookie_header_invalid");
   assert.equal(authorizeCookieHttpRequest({ ...base, rawHeaders: [...base.rawHeaders, "Cookie", `__Host-bisim_session=${sessionToken}`] }, { allowedOrigins, csrfSecret }).reason, "cookie_header_invalid");
   assert.equal(authorizeCookieHttpRequest({ ...base, headers: { ...base.headers, cookie: "__Host-bisim_session=bad" } }, { allowedOrigins, csrfSecret }).reason, "session_required");
   assert.equal(authorizeCookieHttpRequest(null, { allowedOrigins, csrfSecret }).reason, "invalid_request");
