@@ -38,3 +38,31 @@ test("worker validates bounded polling configuration before opening connections"
   assert.match(result.stderr, /audio_revocation_worker_failed code=audio_revocation_poll_ms_invalid/);
   assert.doesNotMatch(result.stderr, /test-secret|test-key/);
 });
+
+test("worker rejects a batch size that exceeds the bounded claim window", () => {
+  const result = runWorker({
+    DATABASE_URL: "postgres://invalid.invalid/test",
+    LIVEKIT_URL: "https://livekit.invalid",
+    LIVEKIT_API_KEY: "test-key",
+    LIVEKIT_API_SECRET: "test-secret",
+    AUDIO_REVOCATION_BATCH_SIZE: "3"
+  });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /audio_revocation_worker_failed code=audio_revocation_batch_size_invalid/);
+  assert.doesNotMatch(result.stderr, /test-secret|test-key/);
+});
+
+test("worker rejects a visibility timeout shorter than the safe default window", () => {
+  const result = runWorker({
+    DATABASE_URL: "postgres://invalid.invalid/test",
+    LIVEKIT_URL: "https://livekit.invalid",
+    LIVEKIT_API_KEY: "test-key",
+    LIVEKIT_API_SECRET: "test-secret",
+    AUDIO_REVOCATION_VISIBILITY_SECONDS: "30"
+  });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /audio_revocation_worker_failed code=audio_revocation_visibility_seconds_invalid/);
+  assert.doesNotMatch(result.stderr, /test-secret|test-key/);
+});
