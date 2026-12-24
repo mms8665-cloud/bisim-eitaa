@@ -1,6 +1,7 @@
 import { processAudioRevocationBatch } from "./group-audio-revocation-worker.js";
 
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
+const DEFAULT_PROGRESS_INTERVAL_MS = 30_000;
 
 function waitForNextPoll(milliseconds, signal) {
   return new Promise(resolve => {
@@ -17,18 +18,21 @@ function waitForNextPoll(milliseconds, signal) {
 
 /**
  * Runs bounded revocation batches until the supplied AbortSignal is aborted.
- * The adapter must enforce its own finite network timeout. Shutdown waits for
- * the current batch to settle so claimed jobs are not abandoned mid-request.
+ * Progress callbacks contain aggregate counters only; no room or participant
+ * identifiers are exposed. The adapter must enforce its own finite timeout.
  */
 export async function runAudioRevocationWorker({
   pool,
   revokeParticipant,
   signal,
   pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
+  progressIntervalMs = DEFAULT_PROGRESS_INTERVAL_MS,
   batchSize,
   visibilityTimeoutSeconds,
   onError = () => {},
-  wait = waitForNextPoll
+  onProgress = () => {},
+  wait = waitForNextPoll,
+  now = Date.now
 }) {
   if (!pool || typeof pool.connect !== "function") throw new Error("database_not_configured");
   if (typeof revokeParticipant !== "function") throw new Error("revocation_adapter_required");
@@ -36,7 +40,10 @@ export async function runAudioRevocationWorker({
     throw new Error("abort_signal_required");
   if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 250 || pollIntervalMs > 60_000)
     throw new Error("invalid_poll_interval");
-  if (typeof onError !== "function" || typeof wait !== "function")
+  if (!Number.isInteger(progressIntervalMs) || progressIntervalMs < 1_000 || progressIntervalMs > 300_000)
+    throw new Error("invalid_progress_interval");
+  if (typeof onError !== "function" || typeof onProgress !== "function" ||
+      typeof wait !== "function" || typeof now !== "function")
     throw new Error("invalid_worker_callback");
 
   const options = { batchSize, visibilityTimeoutSeconds };
@@ -45,6 +52,7 @@ export async function runAudioRevocationWorker({
   let completed = 0;
   let retried = 0;
   let errors = 0;
+  let lastProgressAt = now();
 
   while (!signal.aborted) {
     let summary;
@@ -57,6 +65,22 @@ export async function runAudioRevocationWorker({
     } catch (error) {
       errors += 1;
       try { onError(error); } catch { /* An observer must not terminate the worker. */ }
+    }
+
+    const currentTime = now();
+    if (currentTime - lastProgressAt >= progressIntervalMs) {
+      lastProgressAt = currentTime;
+      try {
+        onProgress({
+          batches, claimed, completed, retried, errors,
+          lastBatch: summary ? {
+            claimed: summary.claimed,
+            completed: summary.completed,
+            retried: summary.retried,
+            staleClaims: summary.staleClaims
+          } : null
+        });
+      } catch { /* A monitoring callback must not terminate the worker. */ }
     }
 
     if (signal.aborted) break;
