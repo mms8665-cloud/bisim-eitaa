@@ -69,15 +69,24 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF OLD.state = 'active' AND
-     (TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND NEW.state = 'revoking')) THEN
-    INSERT INTO group_audio_revocation_outbox
-      (lease_id, group_id, participant_identity, livekit_room_name,
-       turn_id, participant_id, reason)
-    VALUES
-      (OLD.lease_id, OLD.group_id, OLD.participant_identity, OLD.room_name,
-       OLD.turn_id, OLD.participant_id, 'floor_removed')
-    ON CONFLICT (lease_id, participant_identity) DO NOTHING;
+  IF OLD.state = 'active' THEN
+    IF TG_OP = 'DELETE' THEN
+      INSERT INTO group_audio_revocation_outbox
+        (lease_id, group_id, participant_identity, livekit_room_name,
+         turn_id, participant_id, reason)
+      VALUES
+        (OLD.lease_id, OLD.group_id, OLD.participant_identity, OLD.room_name,
+         OLD.turn_id, OLD.participant_id, 'floor_removed')
+      ON CONFLICT (lease_id, participant_identity) DO NOTHING;
+    ELSIF NEW.state = 'revoking' THEN
+      INSERT INTO group_audio_revocation_outbox
+        (lease_id, group_id, participant_identity, livekit_room_name,
+         turn_id, participant_id, reason)
+      VALUES
+        (OLD.lease_id, OLD.group_id, OLD.participant_identity, OLD.room_name,
+         OLD.turn_id, OLD.participant_id, 'floor_removed')
+      ON CONFLICT (lease_id, participant_identity) DO NOTHING;
+    END IF;
   END IF;
   IF TG_OP = 'DELETE' THEN
     RETURN OLD;
@@ -173,5 +182,3 @@ CREATE TRIGGER group_audio_member_participants_inactive
 AFTER UPDATE OF status ON group_memberships
 FOR EACH ROW
 EXECUTE FUNCTION revoke_group_audio_member_participants_on_inactive();
-
--- Successful worker confirmation also advances the registry row.
