@@ -12,7 +12,8 @@ The PostgreSQL schema is created by twelve ordered migrations:
 8. `migrations/008_durable_audio_revocation_outbox.sql`: durable revocation jobs that survive group and membership deletion.
 9. `migrations/009_per_turn_livekit_rooms.sql`: durable per-turn room identities, exact room names on leases/outbox jobs, legacy room-name backfill, and permanent room-name tombstones.
 10. `migrations/010_close_turn_on_floor_delete.sql`: terminalizes linked turns on every floor deletion, including membership/group cascades, after the revocation outbox has captured the old room identity.
-11. `migrations/011_idempotent_group_audio_turn_requests.sql`: persists account- and group-bound request keys so a retry returns the original turn instead of creating another.\n12. `migrations/012_per_turn_participant_registry.sql`: stores opaque per-turn identities for speakers and listeners and expands the revocation outbox to one independently claimable job per participant.
+11. `migrations/011_idempotent_group_audio_turn_requests.sql`: persists account- and group-bound request keys so a retry returns the original turn instead of creating another.
+12. `migrations/012_per_turn_participant_registry.sql`: stores opaque per-turn identities for speakers and listeners and expands the revocation outbox to one independently claimable job per participant.
 
 ## Scope
 
