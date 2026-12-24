@@ -1,4 +1,5 @@
 import { AccessToken } from "livekit-server-sdk";
+import { TrackSource } from "@livekit/protocol";
 import { GROUP_AUDIO_TURN_MAX_SECONDS } from "./group-audio-turn-repository.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -159,7 +160,7 @@ export function createLiveKitTokenIssuer({
         roomAdmin: false,
         roomCreate: false,
         roomList: false,
-        ...(isSpeaker ? { canPublishSources: ["microphone"] } : {})
+        ...(isSpeaker ? { canPublishSources: [TrackSource.MICROPHONE] } : {})
       });
 
       const token = await accessToken.toJwt();
