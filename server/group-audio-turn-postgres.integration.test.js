@@ -77,6 +77,12 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     assert.equal(listener.state, "active");
     assert.match(listener.participant_identity, /^bisim-[0-9a-f-]{36}$/i);
     assert.notEqual(listener.participant_identity, ownerId);
+    const listenerReplay = await registerGroupAudioTurnListener(pool, {
+      groupId, turnId: created.turnId, authenticatedUser: { id: ownerId }
+    });
+    assert.equal(listenerReplay.replayed, true);
+    assert.equal(listenerReplay.participant_identity, listener.participant_identity);
+    assert.equal(listenerReplay.participant_id, listener.participant_id);
 
     const replay = await createGroupAudioTurn(pool, {
       groupId, idempotencyKey: winningRequestKey, authenticatedUser: { id: holderId }
