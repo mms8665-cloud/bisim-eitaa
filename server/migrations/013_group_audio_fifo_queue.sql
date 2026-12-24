@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS group_audio_queue_requests (
   request_id UUID PRIMARY KEY,
   group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
   requester_eitaa_user_id TEXT NOT NULL,
-  queue_position BIGINT GENERATED ALWAYS AS IDENTITY,
+  queue_position BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
   status TEXT NOT NULL DEFAULT 'queued'
     CHECK (status IN ('queued', 'offered', 'accepted', 'cancelled', 'expired')),
   offered_at TIMESTAMPTZ,
