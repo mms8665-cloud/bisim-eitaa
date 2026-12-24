@@ -133,3 +133,12 @@ The login helper calculates `Max-Age` from the remaining `expiresAt` returned by
 Tests cover remaining-lifetime calculation, the seven-day cap, expired sessions, malformed values, CSRF configuration, and logout attributes. Both files are included in `npm run check` and `npm run test:security`.
 
 This remains preparation code only: `server.js` does not call these helpers, login still returns a Bearer token, logout still revokes Bearer sessions, and no cookie is issued or cleared by the running API. Production integration remains blocked on the final HTTPS API origin, CORS/preflight and Origin enforcement, and real Eitaa Android WebView cookie testing.
+
+
+## Isolated credentialed CORS policy
+
+`server/credentialed-cors-policy.js` exports `evaluateCredentialedCorsRequest(request, { allowedOrigins })` for a future HTTP integration. It requires exactly one canonical HTTPS Origin from the explicit allowlist, reflects only that exact origin, and returns `Access-Control-Allow-Credentials: true` with `Vary: Origin`; it never emits a wildcard origin. For preflight it checks exactly one requested method, limits methods to the current API's GET/POST set, and accepts only the explicit Content-Type, Authorization, and X-CSRF-Token request headers. Duplicate/malformed Origin or preflight headers, untrusted origins, unsupported methods, and unapproved request headers fail closed. It reads raw header pairs to detect duplicates and does not write to the response itself.
+
+Tests cover credentialed headers, valid preflight, wildcard/untrusted/missing/duplicate Origin, disallowed methods/headers, and malformed preflight. The module and tests are included in `npm run check` and `npm run test:security`.
+
+This policy is not wired into `server.js`; current CORS behavior remains unchanged. It is not proof of production CORS readiness: the final API/frontend origins are unknown, and the complete server preflight/response integration still needs route-level tests plus real Eitaa WebView verification.
