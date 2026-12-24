@@ -49,6 +49,18 @@ try {
 
   pool = await createDatabasePool();
   if (!pool) throw new Error("database_not_configured");
+  try {
+    await pool.query("SELECT 1");
+  } catch {
+    throw new Error("database_unavailable");
+  }
+  try {
+    await pool.query(
+      "SELECT revocation_id, livekit_room_name, participant_identity FROM group_audio_revocation_outbox LIMIT 0"
+    );
+  } catch {
+    throw new Error("audio_revocation_schema_unavailable");
+  }
 
   const revokeParticipant = createLiveKitRevocationAdapter();
   console.info("audio_revocation_worker_started");
