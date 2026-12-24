@@ -102,7 +102,9 @@ export async function createGroupAudioTurn(pool, input) {
       return {
         groupId, turnId: row.turn_id, leaseId: row.lease_id,
         roomName: row.room_name, participantIdentity: row.participant_identity,
-        expiresAt: row.expires_at ?? null, leaseSeconds, state: row.state, replayed: true
+        expiresAt: row.expires_at ?? null, leaseSeconds, state: row.state,
+        speakerParticipantState: row.speaker_participant_state ?? null,
+        replayed: true
       };
     }
 
