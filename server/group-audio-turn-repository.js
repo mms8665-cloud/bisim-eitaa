@@ -59,6 +59,7 @@ export async function createGroupAudioTurn(pool, input) {
   validatePool(pool);
   const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
   const userId = normalizeUser(input?.authenticatedUser);
+  const idempotencyKey = normalizeUuid(input?.idempotencyKey, "invalid_idempotency_key");
   const turnId = crypto.randomUUID();
   const leaseId = crypto.randomUUID();
   const roomName = `bisim-turn-${crypto.randomUUID()}`;
@@ -68,7 +69,34 @@ export async function createGroupAudioTurn(pool, input) {
 
   try {
     await client.query("BEGIN");
+    // Serialize a key globally before taking the group lock. Hash collisions only
+    // serialize unrelated requests; they cannot merge their identities.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [idempotencyKey]);
     await lockActiveGroupAndMember(client, groupId, userId);
+
+    const prior = await client.query(
+      `SELECT request.group_id, request.requester_eitaa_user_id,
+              turn.turn_id, turn.lease_id, turn.room_name, turn.participant_identity,
+              turn.state, floor.expires_at
+       FROM group_audio_turn_requests AS request
+       JOIN group_audio_turns AS turn ON turn.turn_id = request.turn_id
+       LEFT JOIN group_audio_floors AS floor ON floor.turn_id = turn.turn_id
+       WHERE request.request_key = $1
+       FOR UPDATE OF request, turn`,
+      [idempotencyKey]
+    );
+    if (prior.rows[0]) {
+      const row = prior.rows[0];
+      if (row.group_id !== groupId || row.requester_eitaa_user_id !== userId) {
+        throw new GroupAudioTurnError("idempotency_key_conflict");
+      }
+      await client.query("COMMIT");
+      return {
+        groupId, turnId: row.turn_id, leaseId: row.lease_id,
+        roomName: row.room_name, participantIdentity: row.participant_identity,
+        expiresAt: row.expires_at ?? null, leaseSeconds, state: row.state, replayed: true
+      };
+    }
 
     // Expiration is a revocation event, not permission to silently replace a
     // possibly connected publisher. The delete trigger persists its old room.
@@ -105,10 +133,17 @@ export async function createGroupAudioTurn(pool, input) {
     );
     if (!inserted.rows[0]) throw new GroupAudioTurnError("floor_busy");
 
+    await client.query(
+      `INSERT INTO group_audio_turn_requests
+        (request_key, group_id, requester_eitaa_user_id, turn_id)
+       VALUES ($1, $2, $3, $4)`,
+      [idempotencyKey, groupId, userId, turnId]
+    );
+
     await client.query("COMMIT");
     return {
       groupId, turnId, leaseId, roomName, participantIdentity,
-      expiresAt: inserted.rows[0].expires_at, leaseSeconds, state: "creating"
+      expiresAt: inserted.rows[0].expires_at, leaseSeconds, state: "creating", replayed: false
     };
   } catch (error) {
     await rollbackQuietly(client);
