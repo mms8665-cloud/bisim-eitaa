@@ -185,33 +185,7 @@ CREATE TRIGGER group_audio_member_participants_inactive
 AFTER UPDATE OF status ON group_memberships
 FOR EACH ROW
 EXECUTE FUNCTION revoke_group_audio_member_participants_on_inactive();
-),
-  role TEXT NOT NULL CHECK (role IN ('speaker', 'listener')),
-  state TEXT NOT NULL DEFAULT 'active'
-    CHECK (state IN ('active', 'revoking', 'revoked')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  revoked_at TIMESTAMPTZ,
-  CONSTRAINT group_audio_turn_participant_turn_fk
-    FOREIGN KEY (turn_id, group_id, lease_id, room_name)
-    REFERENCES group_audio_turns (turn_id, group_id, lease_id, room_name)
-    ON DELETE RESTRICT,
-  CONSTRAINT group_audio_turn_participant_member_fk
-    FOREIGN KEY (group_id, member_eitaa_user_id)
-    REFERENCES group_memberships (group_id, eitaa_user_id)
-    ON DELETE CASCADE,
-  CONSTRAINT group_audio_turn_participant_revoked_consistency CHECK (
-    (state = 'revoked' AND revoked_at IS NOT NULL) OR
-    (state <> 'revoked' AND revoked_at IS NULL)
-  ),
-  CONSTRAINT group_audio_turn_participant_unique_member
-    UNIQUE (turn_id, member_eitaa_user_id)
-);
 
-CREATE INDEX IF NOT EXISTS group_audio_turn_participants_turn_state_idx
-  ON group_audio_turn_participants (turn_id, state);
-CREATE INDEX IF NOT EXISTS group_audio_turn_participants_member_idx
-  ON group_audio_turn_participants (group_id, member_eitaa_user_id, state);
 
 -- Every participant transition to revoking creates a separate durable job.
 CREATE OR REPLACE FUNCTION enqueue_group_audio_participant_revocation()
