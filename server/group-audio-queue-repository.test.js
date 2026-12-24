@@ -69,8 +69,15 @@ test("offer waits until no open turn or pending revocation and offers FIFO head 
   assert.equal(result.alreadyOffered, false);
   const update = pool.calls.find(call => call.sql.includes("offer_expires_at = NOW()"));
   assert.equal(update.values[1], GROUP_AUDIO_QUEUE_OFFER_SECONDS);
-  assert.ok(pool.calls.findIndex(call => call.sql.startsWith("SELECT 1 FROM group_audio_revocation_outbox")) <
-    pool.calls.findIndex(call => call.sql.startsWith("SELECT request_id FROM group_audio_queue_requests")));
+  const expireFloorIndex = pool.calls.findIndex(call =>
+    call.sql.startsWith("DELETE FROM group_audio_floors") && call.sql.includes("expires_at <= NOW()"));
+  const pendingRevocationIndex = pool.calls.findIndex(call =>
+    call.sql.startsWith("SELECT 1 FROM group_audio_revocation_outbox"));
+  const nextRequestIndex = pool.calls.findIndex(call =>
+    call.sql.startsWith("SELECT request_id FROM group_audio_queue_requests"));
+  assert.ok(expireFloorIndex >= 0, "expired floor must be deleted through its revocation trigger");
+  assert.ok(expireFloorIndex < pendingRevocationIndex);
+  assert.ok(pendingRevocationIndex < nextRequestIndex);
 });
 
 test("acceptance requires the offered account and a live two-second offer", async () => {
