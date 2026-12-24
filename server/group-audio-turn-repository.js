@@ -176,6 +176,15 @@ export async function activateGroupAudioTurn(pool, input) {
   try {
     await client.query("BEGIN");
     await lockActiveGroupAndMember(client, groupId, userId);
+    const speakerParticipant = await client.query(
+      `SELECT participant_id
+       FROM group_audio_turn_participants
+       WHERE turn_id = $1 AND group_id = $2 AND lease_id = $3
+         AND member_eitaa_user_id = $4 AND role = 'speaker' AND state = 'active'
+       FOR UPDATE`,
+      [turnId, groupId, leaseId, userId]
+    );
+    if (!speakerParticipant.rows[0]) throw new GroupAudioTurnError("speaker_participant_not_active");
     const result = await client.query(
       `UPDATE group_audio_turns AS turn
        SET state = 'active', activated_at = NOW(), updated_at = NOW()
@@ -188,6 +197,17 @@ export async function activateGroupAudioTurn(pool, input) {
              AND floor.holder_eitaa_user_id = $4
              AND floor.turn_id = turn.turn_id
              AND floor.expires_at > NOW()
+         )
+         AND EXISTS (
+           SELECT 1 FROM group_audio_turn_participants AS participant
+           WHERE participant.turn_id = turn.turn_id
+             AND participant.group_id = turn.group_id
+             AND participant.lease_id = turn.lease_id
+             AND participant.room_name = turn.room_name
+             AND participant.member_eitaa_user_id = $4
+             AND participant.participant_identity = turn.participant_identity
+             AND participant.role = 'speaker'
+             AND participant.state = 'active'
          )
        RETURNING turn.turn_id, turn.room_name, turn.participant_identity`,
       [turnId, groupId, leaseId, userId]
