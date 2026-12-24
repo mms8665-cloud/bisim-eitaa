@@ -88,3 +88,18 @@ test("unexpected queue advancement failures are not hidden", async () => {
   });
   await assert.rejects(service.status({ groupId, authenticatedUser: user }), /database unavailable/);
 });
+
+test("inactive or unauthorized members cannot advance another member's offer", async () => {
+  let advanced = false;
+  const { service } = setup({
+    dependencies: {
+      getStatus: async () => { throw new GroupAudioQueueError("actor_not_active_member"); },
+      offerNext: async () => { advanced = true; }
+    }
+  });
+  await assert.rejects(
+    service.status({ groupId, authenticatedUser: user }),
+    error => error.code === "actor_not_active_member"
+  );
+  assert.equal(advanced, false);
+});
