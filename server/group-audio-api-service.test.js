@@ -75,6 +75,18 @@ test("listener joins only through server registry and receives listener token", 
   assert.equal(calls[1][1].authenticatedUser, user);
 });
 
+test("renew rejects a refreshed token for a different turn room", async () => {
+  const service = createGroupAudioApiService({
+    pool, provisionRoom: async () => {},
+    renewTurn: async () => ({ roomName: turn.roomName }),
+    issueToken: async () => ({ token: "wrong-room", roomName: "another-room", role: "speaker" })
+  });
+  await assert.rejects(
+    service.renew({ groupId: "group-id", turnId: "turn-id", leaseId: "lease-id", authenticatedUser: user }),
+    { code: "audio_speaker_token_binding_mismatch" }
+  );
+});
+
 test("listener rejects a token whose room does not match registered participant", async () => {
   const service = createGroupAudioApiService({
     pool, provisionRoom: async () => {},
@@ -91,7 +103,7 @@ test("renew persists exact lease before issuing refreshed speaker token", async 
   const calls = [];
   const service = createGroupAudioApiService({
     pool, provisionRoom: async () => {},
-    renewTurn: async (_pool, input) => calls.push(["renew", input]),
+    renewTurn: async (_pool, input) => { calls.push(["renew", input]); return { roomName: turn.roomName }; },
     issueToken: async (_pool, input) => {
       calls.push(["token", input]);
       return { token: "refreshed", roomName: turn.roomName, role: "speaker",
