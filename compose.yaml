@@ -34,7 +34,7 @@ services:
       - audio-worker
     restart: unless-stopped
     init: true
-    stop_grace_period: 30s
+    stop_grace_period: 60s
     env_file:
       - ./server/.env
     healthcheck:
