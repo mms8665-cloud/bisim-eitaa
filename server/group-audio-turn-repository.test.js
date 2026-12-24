@@ -5,6 +5,7 @@ import { createGroupAudioTurn, activateGroupAudioTurn, endGroupAudioTurn, GroupA
 const GROUP_ID = "123e4567-e89b-42d3-a456-426614174000";
 const TURN_ID = "223e4567-e89b-42d3-a456-426614174000";
 const LEASE_ID = "323e4567-e89b-42d3-a456-426614174000";
+const REQUEST_KEY = "423e4567-e89b-42d3-a456-426614174000";
 
 function makePool({ pending = false, floor = true, turnState = "creating" } = {}) {
   const calls = [];
@@ -14,6 +15,7 @@ function makePool({ pending = false, floor = true, turnState = "creating" } = {}
       calls.push({ sql: normalized, values });
       if (normalized.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP_ID, status: "active" }] };
       if (normalized.startsWith("SELECT status FROM group_memberships")) return { rows: [{ status: "active" }] };
+      if (normalized.startsWith("SELECT request.group_id")) return { rows: [] };
       if (normalized.startsWith("SELECT 1 FROM group_audio_revocation_outbox")) return { rows: pending ? [{ "?column?": 1 }] : [] };
       if (normalized.startsWith("INSERT INTO group_audio_floors")) return { rows: [{ expires_at: "2026-12-23T00:00:12Z" }] };
       if (normalized.startsWith("UPDATE group_audio_turns AS turn")) return { rows: floor ? [{ turn_id: TURN_ID, room_name: "bisim-turn-test", participant_identity: "bisim-test" }] : [] };
@@ -29,8 +31,10 @@ function makePool({ pending = false, floor = true, turnState = "creating" } = {}
 
 test("turn creation atomically stores a unique room and opaque participant identity with the floor", async () => {
   const pool = makePool();
-  const turn = await createGroupAudioTurn(pool, { groupId: GROUP_ID, authenticatedUser: { id: "speaker" } });
+  const turn = await createGroupAudioTurn(pool, { groupId: GROUP_ID, idempotencyKey: REQUEST_KEY, authenticatedUser: { id: "speaker" } });
   assert.equal(turn.state, "creating");
+  assert.equal(turn.replayed, false);
+  assert.ok(pool.calls.some(x => x.sql.startsWith("INSERT INTO group_audio_turn_requests")));
   assert.match(turn.roomName, /^bisim-turn-[0-9a-f-]{36}$/i);
   assert.match(turn.participantIdentity, /^bisim-[0-9a-f-]{36}$/i);
   assert.notEqual(turn.roomName, GROUP_ID);
@@ -49,7 +53,7 @@ test("turn creation atomically stores a unique room and opaque participant ident
 test("pending revocation blocks creation and rolls back", async () => {
   const pool = makePool({ pending: true });
   await assert.rejects(createGroupAudioTurn(pool, {
-    groupId: GROUP_ID, authenticatedUser: { id: "speaker" }
+    groupId: GROUP_ID, idempotencyKey: REQUEST_KEY, authenticatedUser: { id: "speaker" }
   }), error => error instanceof GroupAudioTurnError && error.code === "floor_revocation_pending");
   assert.ok(pool.calls.some(x => x.sql === "ROLLBACK"));
   assert.ok(!pool.calls.some(x => x.sql.startsWith("INSERT INTO group_audio_turns")));
