@@ -129,10 +129,11 @@ export function createLiveKitTokenIssuer({
         throw new LiveKitTokenIssuerError("audio_participant_binding_invalid");
       }
 
-      const deadlineValue = participant.role === "speaker"
-        ? participant.floor_expires_at
-        : participant.turn_expires_at;
-      const deadline = new Date(deadlineValue).getTime();
+      const turnDeadline = new Date(participant.turn_expires_at).getTime();
+      const floorDeadline = new Date(participant.floor_expires_at).getTime();
+      const deadline = participant.role === "speaker"
+        ? Math.min(turnDeadline, floorDeadline)
+        : turnDeadline;
       const ttlSeconds = Math.floor(
         (deadline - now()) / 1000
       ) - tokenSafetyMarginSeconds;
