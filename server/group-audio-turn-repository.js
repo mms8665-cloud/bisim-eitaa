@@ -77,10 +77,18 @@ export async function createGroupAudioTurn(pool, input) {
     const prior = await client.query(
       `SELECT request.group_id, request.requester_eitaa_user_id,
               turn.turn_id, turn.lease_id, turn.room_name, turn.participant_identity,
-              turn.state, floor.expires_at
+              turn.state, floor.expires_at,
+              speaker.state AS speaker_participant_state
        FROM group_audio_turn_requests AS request
        JOIN group_audio_turns AS turn ON turn.turn_id = request.turn_id
        LEFT JOIN group_audio_floors AS floor ON floor.turn_id = turn.turn_id
+       LEFT JOIN group_audio_turn_participants AS speaker
+         ON speaker.turn_id = turn.turn_id
+        AND speaker.group_id = turn.group_id
+        AND speaker.lease_id = turn.lease_id
+        AND speaker.member_eitaa_user_id = request.requester_eitaa_user_id
+        AND speaker.participant_identity = turn.participant_identity
+        AND speaker.role = 'speaker'
        WHERE request.request_key = $1
        FOR UPDATE OF request, turn`,
       [idempotencyKey]
