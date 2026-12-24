@@ -61,3 +61,38 @@ The API does not start an in-process cleanup timer. Configure the hosting provid
 5. Set `window.BISIM_API_BASE` in the frontend to the HTTPS API origin, then test login and invitation flows inside the Eitaa Android app.
 
 Realtime audio is not implemented yet. Passing the container build and backend tests does not mean the production API is deployed or that live voice is available.
+
+## Docker Compose services
+
+For a Compose-based host, create the private environment file first:
+
+```sh
+cp server/.env.example server/.env
+```
+
+Edit `server/.env` on the server and set the real Eitaa and PostgreSQL credentials. Never commit or publish this file. For audio-worker use, also set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` only after a LiveKit server has been provisioned and secured.
+
+Start only the API initially:
+
+```sh
+docker compose up -d --build api
+docker compose ps
+docker compose logs --tail=100 api
+```
+
+The audio revocation worker is a separate Compose service and is deliberately behind the opt-in `audio` profile. Do not start it merely because the image builds. Start it only after the database migrations are applied, LiveKit is configured, and the exact self-hosted old-token reconnect/isolation tests have passed:
+
+```sh
+docker compose --profile audio up -d --build audio-worker
+docker compose logs --tail=100 audio-worker
+```
+
+The worker has no public port. Compose restarts it after an unexpected exit and sends SIGTERM on shutdown; the process drains its current bounded batch before closing the database pool. Its Docker health check is disabled because it is a background worker, not an HTTP server. Monitor its logs and database outbox backlog externally; a running container alone is not proof that revocation is healthy.
+
+To stop only the worker:
+
+```sh
+docker compose --profile audio stop audio-worker
+```
+
+The API audio routes remain unmounted and `realtimeAudio` remains `not_implemented`. Compose configuration does not deploy LiveKit, create TLS/UDP/TURN networking, or enable audio.
