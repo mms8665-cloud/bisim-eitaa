@@ -355,3 +355,15 @@ Relevant LiveKit references:
 The handler obtains identity only through an injected session-authentication callback. It rejects extra body fields, invalid UUIDs, unsupported methods, unauthenticated requests, and disabled audio service. It never accepts a client role, LiveKit room name, participant identity, or Eitaa account ID.
 
 The handler and its route-contract tests are included in backend syntax checks. **Important:** this module is not mounted in `server.js` yet. The public status remains `realtimeAudio: not_implemented`; no HTTP audio endpoint is live. Before mounting it, the application must have a separately supervised revocation worker with health/alerting and graceful shutdown, and the per-turn old-token isolation property must be verified against the exact self-hosted LiveKit release. The API must remain disabled until those gates are satisfied.
+
+## Standalone revocation worker executable
+
+A standalone entry point now exists at `server/run-audio-revocation-worker.js`. It is intended to run as a separate supervised process, not inside the API server:
+
+- Startup fails with a non-secret error code unless `DATABASE_URL`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are configured.
+- Optional bounded settings are `AUDIO_REVOCATION_POLL_MS` (250–60000, default 2000), `AUDIO_REVOCATION_BATCH_SIZE` (1–100, default 10), and `AUDIO_REVOCATION_VISIBILITY_SECONDS` (10–3600, default 60).
+- It uses the same database pool and the pinned LiveKit revocation adapter, reports only aggregate counts/error codes, and does not log room names, participant identities, tokens, or credentials.
+- SIGINT/SIGTERM stop new polling, allow the current bounded batch to settle, and then close the PostgreSQL pool.
+- Run from the server directory with `npm run audio-worker`, or override a container's command with `node run-audio-revocation-worker.js`. Keep it as a distinct service/container from `node server.js`, with automatic restart on failure and external log/alert monitoring.
+
+This adds a deployable process entry point, not a running production worker. No host, environment secrets, process supervisor, health monitor, or real LiveKit server has been configured. The adapter's confirmation is a connected-participant permission read-back; it does not prove that a stale self-hosted token cannot reconnect. Keep audio routes unmounted and `realtimeAudio: not_implemented` until the exact server's old-token isolation test passes.
