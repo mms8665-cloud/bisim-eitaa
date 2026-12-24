@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
+import { createLiveKitTokenIssuer } from "./livekit-token-issuer.js";
 import {
   createGroupAudioTurn, activateGroupAudioTurn, renewGroupAudioTurn, endGroupAudioTurn,
   registerGroupAudioTurnListener, GroupAudioTurnError
@@ -83,6 +84,39 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     assert.equal(listenerReplay.replayed, true);
     assert.equal(listenerReplay.participant_identity, listener.participant_identity);
     assert.equal(listenerReplay.participant_id, listener.participant_id);
+
+    // Keep the live authorization window deterministic for this integration test.
+    await pool.query("UPDATE group_audio_turns SET created_at = NOW() WHERE turn_id = $1", [created.turnId]);
+    await pool.query(
+      "UPDATE group_audio_floors SET expires_at = NOW() + INTERVAL '12 seconds' WHERE turn_id = $1",
+      [created.turnId]
+    );
+    const issueToken = createLiveKitTokenIssuer({
+      apiKey: "postgres-integration-test-key",
+      apiSecret: "postgres-integration-test-secret"
+    });
+    const speakerToken = await issueToken(pool, {
+      groupId, turnId: created.turnId, authenticatedUser: { id: holderId }
+    });
+    const speakerClaims = JSON.parse(Buffer.from(
+      speakerToken.token.split(".")[1], "base64url"
+    ).toString("utf8"));
+    assert.equal(speakerClaims.sub, created.participantIdentity);
+    assert.equal(speakerClaims.video.room, created.roomName);
+    assert.equal(speakerClaims.video.canPublish, true);
+    assert.deepEqual(speakerClaims.video.canPublishSources, ["microphone"]);
+    assert.equal(speakerClaims.video.canPublishData, false);
+
+    const listenerToken = await issueToken(pool, {
+      groupId, turnId: created.turnId, authenticatedUser: { id: ownerId }
+    });
+    const listenerClaims = JSON.parse(Buffer.from(
+      listenerToken.token.split(".")[1], "base64url"
+    ).toString("utf8"));
+    assert.equal(listenerClaims.video.room, created.roomName);
+    assert.equal(listenerClaims.video.canPublish, false);
+    assert.equal(listenerClaims.video.canSubscribe, true);
+    assert.equal(listenerClaims.video.canPublishData, false);
 
     const replay = await createGroupAudioTurn(pool, {
       groupId, idempotencyKey: winningRequestKey, authenticatedUser: { id: holderId }
