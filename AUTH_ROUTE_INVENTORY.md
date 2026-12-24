@@ -57,3 +57,8 @@ The existing server reflects only exact configured Origin strings, but it does n
 ## Current status
 
 The active API still uses Bearer tokens. Cookie and CSRF helpers are preparation only. No cookie authentication or CSRF enforcement is active. The queue and audio handlers remain unmounted.
+
+
+## Prepared CORS policy helper (not mounted)
+
+`server/credentialed-cors-policy.js` now contains a pure policy adapter for future credentialed CORS responses. It validates one exact allowlisted HTTPS Origin, checks preflight method/header requests, and returns exact-origin credentialed response headers. It is not imported by `server.js`; no preflight behavior or CORS response behavior has changed in the running API. The final API origin and Eitaa WebView cookie compatibility remain unresolved, so this helper must not be treated as an enabled CORS configuration.
