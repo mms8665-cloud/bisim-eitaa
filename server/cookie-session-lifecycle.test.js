@@ -22,7 +22,9 @@ test("login cookie Max-Age follows remaining database lifetime", () => {
   assert.equal(result.expiresIn, 90);
   assert.equal(result.expiresAt, expiresAt.toISOString());
   assert.equal(result.csrfToken, createCsrfToken(token, secret));
-  assert.equal(JSON.stringify(result).includes(token), false);
+  assert.match(result.setCookie, new RegExp(`^__Host-bisim_session=${token};`));
+  assert.notEqual(result.csrfToken, token);
+  assert.equal(Object.hasOwn(result, "token"), false);
 });
 
 test("cookie lifetime is capped at seven days even if DB expiry is later", () => {
