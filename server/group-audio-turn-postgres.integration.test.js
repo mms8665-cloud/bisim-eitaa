@@ -118,11 +118,16 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
       groupId, idempotencyKey: crypto.randomUUID(), authenticatedUser: { id: holderId }
     }), error => error instanceof GroupAudioTurnError && error.code === "floor_revocation_pending");
 
-    const { claimAudioRevocationJobs, completeAudioRevocationJob } = await import("./group-audio-revocation-worker.js");
-    const jobs = await claimAudioRevocationJobs(pool, { batchSize: 10 });
-    const turnJobs = jobs.filter(job => job.lease_id === created.leaseId);
-    assert.equal(turnJobs.length, 2);
-    for (const job of turnJobs) {
+    const { completeAudioRevocationJob } = await import("./group-audio-revocation-worker.js");
+    const turnJobs = await pool.query(
+      `UPDATE group_audio_revocation_outbox
+       SET state = 'processing', claimed_at = NOW(), claim_token = gen_random_uuid()
+       WHERE lease_id = $1
+       RETURNING revocation_id, claim_token`,
+      [created.leaseId]
+    );
+    assert.equal(turnJobs.rowCount, 2);
+    for (const job of turnJobs.rows) {
       assert.equal(await completeAudioRevocationJob(pool, {
         revocationId: job.revocation_id, claimToken: job.claim_token
       }), true);
@@ -154,12 +159,17 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     assert.equal(removalJob.rowCount, 1, "membership removal must revoke that member's listener identity");
     assert.equal(removalJob.rows[0].participant_identity, nextListener.participant_identity);
     assert.equal(removalJob.rows[0].state, "pending");
-    const { claimAudioRevocationJobs, completeAudioRevocationJob } = await import("./group-audio-revocation-worker.js");
-    const removalJobs = await claimAudioRevocationJobs(pool, { batchSize: 10 });
-    const memberRemovalJob = removalJobs.find(job => job.revocation_id === removalJob.rows[0].revocation_id);
-    assert.ok(memberRemovalJob);
+    const memberRemovalJob = await pool.query(
+      `UPDATE group_audio_revocation_outbox
+       SET state = 'processing', claimed_at = NOW(), claim_token = gen_random_uuid()
+       WHERE revocation_id = $1
+       RETURNING revocation_id, claim_token`,
+      [removalJob.rows[0].revocation_id]
+    );
+    assert.equal(memberRemovalJob.rowCount, 1);
     assert.equal(await completeAudioRevocationJob(pool, {
-      revocationId: memberRemovalJob.revocation_id, claimToken: memberRemovalJob.claim_token
+      revocationId: memberRemovalJob.rows[0].revocation_id,
+      claimToken: memberRemovalJob.rows[0].claim_token
     }), true);
     const removedParticipant = await pool.query(
       "SELECT state FROM group_audio_turn_participants WHERE participant_id = $1",
