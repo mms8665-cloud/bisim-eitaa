@@ -18,13 +18,14 @@ function errorStatus(code) {
   ].includes(code)) return 400;
   if ([
     "actor_not_active_member", "audio_participant_not_authorized",
-    "speaker_participant_not_active", "turn_floor_not_found",
     "invalid_authenticated_user"
   ].includes(code)) return 403;
-  if (code === "group_not_found") return 404;
+  if (["group_not_found", "turn_not_found"].includes(code)) return 404;
   if ([
     "group_not_active", "floor_busy", "floor_revocation_pending",
-    "idempotency_key_conflict", "turn_not_renewable",
+    "idempotency_key_conflict", "turn_not_renewable", "turn_not_activatable",
+    "turn_not_active", "turn_floor_not_found", "turn_lease_not_active",
+    "participant_not_active", "speaker_participant_not_active",
     "audio_token_window_expired"
   ].includes(code)) return 409;
   if ([
