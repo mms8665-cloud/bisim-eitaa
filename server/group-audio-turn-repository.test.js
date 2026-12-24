@@ -17,7 +17,7 @@ function makePool({ pending = false, floor = true, turnState = "creating", prior
       if (normalized.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP_ID, status: "active" }] };
       if (normalized.startsWith("SELECT status FROM group_memberships")) return { rows: [{ status: "active" }] };
       if (normalized.startsWith("SELECT participant_id FROM group_audio_turn_participants")) return { rows: speakerParticipantActive ? [{ participant_id: "speaker-participant" }] : [] };
-      if (normalized.startsWith("SELECT turn.turn_id")) return { rows: floor && speakerParticipantActive ? [{ turn_id: TURN_ID }] : [] };
+      if (normalized.startsWith("SELECT turn.turn_id")) return { rows: floor && speakerParticipantActive ? [{ turn_id: TURN_ID, room_name: "bisim-turn-test" }] : [] };
       if (normalized.startsWith("UPDATE group_audio_floors AS floor")) return { rows: floor ? [{ expires_at: "2026-12-24T00:00:12Z" }] : [] };
       if (normalized.startsWith("SELECT request.group_id")) return { rows: priorRows };
       if (normalized.startsWith("SELECT 1 FROM group_audio_revocation_outbox")) return { rows: pending ? [{ "?column?": 1 }] : [] };
@@ -110,6 +110,7 @@ test("turn renewal is restricted to the active speaker and a 25-second maximum",
     groupId: GROUP_ID, turnId: TURN_ID, leaseId: LEASE_ID,
     authenticatedUser: { id: "speaker" }
   });
+  assert.equal(renewed.roomName, "bisim-turn-test");
   assert.equal(renewed.leaseSeconds, GROUP_AUDIO_TURN_LEASE_SECONDS);
   assert.equal(renewed.maximumTurnSeconds, GROUP_AUDIO_TURN_MAX_SECONDS);
   const eligibility = pool.calls.find(x => x.sql.startsWith("SELECT turn.turn_id"));
