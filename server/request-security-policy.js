@@ -81,3 +81,32 @@ export function evaluateCookieRequestSecurity({
 
   return { allowed: true, reason: "allowed", requiresCsrf: true };
 }
+
+/**
+ * Counts security-sensitive headers from Node's rawHeaders name/value pairs.
+ * Returns null for malformed input so callers can fail closed.
+ */
+export function countRequestSecurityHeaders(rawHeaders) {
+  if (!Array.isArray(rawHeaders) || rawHeaders.length % 2 !== 0 ||
+      rawHeaders.some((value) => typeof value !== "string")) {
+    return null;
+  }
+
+  let originHeaderCount = 0;
+  let csrfHeaderCount = 0;
+  let methodOverrideHeaderCount = 0;
+  const methodOverrideNames = new Set([
+    "x-http-method-override",
+    "x-http-method",
+    "x-method-override"
+  ]);
+
+  for (let index = 0; index < rawHeaders.length; index += 2) {
+    const name = rawHeaders[index].toLowerCase();
+    if (name === "origin") originHeaderCount += 1;
+    if (name === "x-csrf-token") csrfHeaderCount += 1;
+    if (methodOverrideNames.has(name)) methodOverrideHeaderCount += 1;
+  }
+
+  return { originHeaderCount, csrfHeaderCount, methodOverrideHeaderCount };
+}
