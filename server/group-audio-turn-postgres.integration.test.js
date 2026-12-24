@@ -31,9 +31,11 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
       [groupId, ownerId, firstId, secondId]
     );
 
+    const firstRequestKey = crypto.randomUUID();
+    const secondRequestKey = crypto.randomUUID();
     const outcomes = await Promise.allSettled([
-      createGroupAudioTurn(pool, { groupId, authenticatedUser: { id: firstId } }),
-      createGroupAudioTurn(pool, { groupId, authenticatedUser: { id: secondId } })
+      createGroupAudioTurn(pool, { groupId, idempotencyKey: firstRequestKey, authenticatedUser: { id: firstId } }),
+      createGroupAudioTurn(pool, { groupId, idempotencyKey: secondRequestKey, authenticatedUser: { id: secondId } })
     ]);
     const winners = outcomes.filter(item => item.status === "fulfilled");
     const losers = outcomes.filter(item => item.status === "rejected");
@@ -43,6 +45,8 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     assert.equal(losers[0].reason.code, "floor_busy");
 
     const created = winners[0].value;
+    const holderId = outcomes[0].status === "fulfilled" ? firstId : secondId;
+    const winningRequestKey = outcomes[0].status === "fulfilled" ? firstRequestKey : secondRequestKey;
     assert.equal(created.state, "creating");
     assert.match(created.roomName, /^bisim-turn-[0-9a-f-]{36}$/i);
     assert.match(created.participantIdentity, /^bisim-[0-9a-f-]{36}$/i);
@@ -59,17 +63,24 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
 
     const activated = await activateGroupAudioTurn(pool, {
       groupId, turnId: created.turnId, leaseId: created.leaseId,
-      authenticatedUser: { id: created.holderEitaaUserId ?? (winners[0] && (outcomes[0].status === "fulfilled" ? firstId : secondId)) }
+      authenticatedUser: { id: holderId }
     });
     assert.equal(activated.state, "active");
     assert.equal(activated.room_name, created.roomName);
     assert.equal(activated.participant_identity, created.participantIdentity);
 
-    await assert.rejects(createGroupAudioTurn(pool, {
-      groupId, authenticatedUser: { id: firstId === (outcomes[0].status === "fulfilled" ? firstId : secondId) ? secondId : firstId }
-    }), error => error instanceof GroupAudioTurnError && error.code === "floor_busy");
+    const replay = await createGroupAudioTurn(pool, {
+      groupId, idempotencyKey: winningRequestKey, authenticatedUser: { id: holderId }
+    });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.turnId, created.turnId);
+    assert.equal(replay.roomName, created.roomName);
+    assert.equal(replay.leaseId, created.leaseId);
 
-    const holderId = outcomes[0].status === "fulfilled" ? firstId : secondId;
+    await assert.rejects(createGroupAudioTurn(pool, {
+      groupId, idempotencyKey: crypto.randomUUID(),
+      authenticatedUser: { id: holderId === firstId ? secondId : firstId }
+    }), error => error instanceof GroupAudioTurnError && error.code === "floor_busy");
     const ended = await endGroupAudioTurn(pool, {
       groupId, turnId: created.turnId, leaseId: created.leaseId, authenticatedUser: { id: holderId }
     });
@@ -88,14 +99,14 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     assert.equal(revokeRow.rows[0].turn_id, created.turnId);
 
     await assert.rejects(createGroupAudioTurn(pool, {
-      groupId, authenticatedUser: { id: holderId }
+      groupId, idempotencyKey: crypto.randomUUID(), authenticatedUser: { id: holderId }
     }), error => error instanceof GroupAudioTurnError && error.code === "floor_revocation_pending");
 
     await pool.query(
       "UPDATE group_audio_revocation_outbox SET state = 'completed', completed_at = NOW(), updated_at = NOW() WHERE lease_id = $1",
       [created.leaseId]
     );
-    const next = await createGroupAudioTurn(pool, { groupId, authenticatedUser: { id: holderId } });
+    const next = await createGroupAudioTurn(pool, { groupId, idempotencyKey: crypto.randomUUID(), authenticatedUser: { id: holderId } });
     assert.notEqual(next.roomName, created.roomName, "a later turn must never reuse the previous room name");
     assert.notEqual(next.turnId, created.turnId);
   } finally {
