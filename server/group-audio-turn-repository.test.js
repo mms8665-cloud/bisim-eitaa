@@ -109,8 +109,8 @@ test("activation requires the exact active member, turn, lease and unexpired flo
   assert.equal(result.state, "active");
   const update = pool.calls.find(x => x.sql.startsWith("UPDATE group_audio_turns AS turn"));
   assert.match(update.sql, /floor\.expires_at > NOW\(\)/);
-  assert.match(update.sql, /participant\\.role = 'speaker'/);
-  assert.match(update.sql, /participant\\.state = 'active'/);
+  assert.match(update.sql, /participant\.role = 'speaker'/);
+  assert.match(update.sql, /participant\.state = 'active'/);
   const speakerLock = pool.calls.find(x => x.sql.startsWith("SELECT participant_id FROM group_audio_turn_participants"));
   assert.deepEqual(speakerLock.values, [TURN_ID, GROUP_ID, LEASE_ID, "speaker"]);
   assert.deepEqual(update.values, [TURN_ID, GROUP_ID, LEASE_ID, "speaker"]);
