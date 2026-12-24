@@ -13,8 +13,7 @@ function hasExactKeys(value, keys) {
 function errorStatus(code) {
   if ([
     "invalid_group_id", "invalid_turn_id", "invalid_lease_id",
-    "invalid_idempotency_key", "invalid_authenticated_user",
-    "invalid_request_body"
+    "invalid_idempotency_key", "invalid_request_body"
   ].includes(code)) return 400;
   if ([
     "actor_not_active_member", "audio_participant_not_authorized",
@@ -31,7 +30,8 @@ function errorStatus(code) {
   ].includes(code)) return 409;
   if ([
     "livekit_credentials_missing", "livekit_url_required",
-    "database_not_configured", "livekit_room_provisioning_unconfirmed"
+    "database_not_configured", "livekit_room_provisioning_unconfirmed",
+    "audio_participant_binding_invalid"
   ].includes(code)) return 503;
   return 503;
 }
