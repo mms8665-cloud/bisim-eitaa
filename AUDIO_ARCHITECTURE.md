@@ -347,7 +347,7 @@ Relevant LiveKit references:
 
 `server/group-audio-http-routes.js` now defines the HTTP contract for four POST operations:
 
-- `POST /api/v1/groups/:groupId/audio/turns` starts or idempotently replays a speaker turn. The body contains only a UUID `idempotencyKey`.
+- `POST /api/v1/groups/:groupId/audio/turns` starts or idempotently replays a speaker turn. The body contains only UUIDs `idempotencyKey` and `queueRequestId`; the latter must identify the authenticated account's currently offered FIFO request. PostgreSQL verifies the two-second offer and consumes it in the same transaction that creates the turn, floor lease, and speaker participant. A failed turn-creation transaction rolls the queue acceptance back.
 - `POST /api/v1/groups/:groupId/audio/turns/:turnId/listen` registers the authenticated member as a listener.
 - `POST /api/v1/groups/:groupId/audio/turns/:turnId/renew` renews the exact speaker lease and returns a fresh short-lived token. The body contains only `leaseId`.
 - `POST /api/v1/groups/:groupId/audio/turns/:turnId/end` ends the exact speaker turn and relies on the database triggers to enqueue participant revocation. The body contains only `leaseId`.
@@ -355,6 +355,21 @@ Relevant LiveKit references:
 The handler obtains identity only through an injected session-authentication callback. It rejects extra body fields, invalid UUIDs, unsupported methods, unauthenticated requests, and disabled audio service. It never accepts a client role, LiveKit room name, participant identity, or Eitaa account ID.
 
 The handler and its route-contract tests are included in backend syntax checks. **Important:** this module is not mounted in `server.js` yet. The public status remains `realtimeAudio: not_implemented`; no HTTP audio endpoint is live. Before mounting it, the application must have a separately supervised revocation worker with health/alerting and graceful shutdown, and the per-turn old-token isolation property must be verified against the exact self-hosted LiveKit release. The API must remain disabled until those gates are satisfied.
+
+## Durable FIFO PTT queue and atomic handoff (migrations 013–014)
+
+The backend now contains a PostgreSQL-backed FIFO request queue:
+
+- Queue positions are database-generated and monotonically ordered; each active member has at most one active request per group.
+- The next request is offered only after no open turn remains and every revocation job for the previous turn is completed. Expired floor leases are deleted through the revocation trigger before the queue checks whether it may advance.
+- An offer lasts exactly two seconds. A caller cannot accept another account's offer.
+- The offer is no longer accepted by a standalone repository operation. The PTT start transaction locks the offered row, verifies the authenticated member and unexpired offer, briefly marks it accepted, creates the turn/floor/speaker registry, then marks the queue row consumed and binds it to the permanent turn ID. All of these changes commit or roll back together.
+- When the turn reaches `ended` or `failed`, a database trigger marks its queue request completed. The next offer still waits for the revocation outbox to be fully completed.
+- Replaying the same idempotency key is accepted only with the same consumed/completed queue request bound to the same turn. Reusing the key with a different request fails closed.
+
+PostgreSQL integration coverage now verifies FIFO order, exact two-second expiry, account binding, atomic queue-to-turn consumption, completion on turn close, and that the next member is not offered a turn until revocation is confirmed.
+
+**Still missing:** queue enqueue/poll/cancel HTTP endpoints, delivery of the «نوبت صحبت شماست» notification to the Eitaa client, a mounted audio API, and client-side microphone/PTT flow. The queue and audio service remain backend foundations; no usable voice feature is deployed. The API status must remain `realtimeAudio: not_implemented`.
 
 ## Standalone revocation worker executable
 
