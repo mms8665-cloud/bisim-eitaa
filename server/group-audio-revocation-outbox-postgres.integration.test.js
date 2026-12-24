@@ -173,7 +173,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
     ]);
     assert.equal(batchA.length, 1);
     assert.equal(batchB.length, 1);
-    assert.notEqual(batchA[0].lease_id, batchB[0].lease_id, "concurrent workers must not claim the same row");
+    assert.notEqual(batchA[0].revocation_id, batchB[0].revocation_id, "concurrent workers must not claim the same row");
     assert.ok(batchA[0].claim_token);
     assert.ok(batchB[0].claim_token);
 
@@ -182,7 +182,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
       revocationId: first.revocation_id, claimToken: first.claim_token
     }), true);
     assert.equal(await completeAudioRevocationJob(pool, {
-      leaseId: first.lease_id, claimToken: first.claim_token
+      revocationId: first.revocation_id, claimToken: first.claim_token
     }), false, "a completed or stale claim token cannot complete twice");
 
     const second = batchB[0];
@@ -210,7 +210,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
     const processed = await processAudioRevocationBatch(pool, async ({ roomName, participantIdentity, idempotencyKey }) => {
       assert.equal(roomName, roomNames[2]);
       assert.equal(participantIdentity, identities[2]);
-      assert.equal(idempotencyKey, processedJob.revocation_id);
+      assert.equal(idempotencyKey, processedJob.rows[0].revocation_id);
       return { confirmed: true };
     }, { batchSize: 5 });
     assert.deepEqual(processed, { claimed: 1, completed: 1, retried: 0, staleClaims: 0 });
