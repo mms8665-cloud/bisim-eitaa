@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS group_audio_turn_participants (
   room_name TEXT NOT NULL,
   member_eitaa_user_id TEXT NOT NULL,
   participant_identity TEXT NOT NULL UNIQUE
-    CHECK (participant_identity ~ '^bisim-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
+    CHECK (participant_identity ~ '^bisim-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
   state TEXT NOT NULL DEFAULT 'active'
     CHECK (state IN ('active', 'revoking', 'revoked')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
