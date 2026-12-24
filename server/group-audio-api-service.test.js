@@ -4,6 +4,7 @@ import { createGroupAudioApiService } from "./group-audio-api-service.js";
 
 const pool = { connect() {} };
 const user = { id: "verified-eitaa-account" };
+const queueRequestId = "523e4567-e89b-42d3-a456-426614174000";
 const turn = {
   groupId: "group-id", turnId: "turn-id", leaseId: "lease-id",
   roomName: "bisim-turn-room", participantIdentity: "bisim-speaker",
@@ -27,7 +28,7 @@ test("start provisions and activates with authenticated identity, then issues sp
     }
   });
   const result = await service.start({
-    groupId: "group-id", idempotencyKey: "request-key", authenticatedUser: user
+    groupId: "group-id", idempotencyKey: "request-key", queueRequestId, authenticatedUser: user
   });
   assert.equal(result.role, "speaker");
   assert.equal(result.token, "signed");
@@ -138,4 +139,18 @@ test("service refuses to initialize without LiveKit dependencies", () => {
   assert.throws(() => createGroupAudioApiService({ pool }), {
     code: "livekit_room_provisioner_required"
   });
+});
+
+test("start requires a queue offer identifier before provisioning", async () => {
+  let provisionCalled = false;
+  const service = createGroupAudioApiService({
+    pool, provisionRoom: async () => {},
+    provisionTurn: async () => { provisionCalled = true; },
+    issueToken: async () => ({})
+  });
+  await assert.rejects(
+    service.start({ groupId: "group-id", idempotencyKey: "request-key", authenticatedUser: user }),
+    { code: "invalid_queue_request_id" }
+  );
+  assert.equal(provisionCalled, false);
 });
