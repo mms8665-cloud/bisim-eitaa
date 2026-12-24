@@ -1,4 +1,5 @@
 import { isAllowedOrigin, verifyCsrfToken } from "./csrf-protection.js";
+import { readSessionCookie } from "./session-cookie.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -111,4 +112,57 @@ export function countRequestSecurityHeaders(rawHeaders) {
   }
 
   return { originHeaderCount, csrfHeaderCount, cookieHeaderCount, methodOverrideHeaderCount };
+}
+
+
+/**
+ * Evaluates a Node.js IncomingMessage before a future cookie-authenticated
+ * route uses the session. This is intentionally not wired into server.js.
+ * The caller must still resolve sessionToken through findSessionUser().
+ */
+export function authorizeCookieHttpRequest(request, {
+  allowedOrigins,
+  csrfSecret
+} = {}) {
+  if (!request || typeof request !== "object" ||
+      typeof request.method !== "string" ||
+      !request.headers || typeof request.headers !== "object") {
+    return { allowed: false, reason: "invalid_request" };
+  }
+
+  const counts = countRequestSecurityHeaders(request.rawHeaders);
+  if (!counts) {
+    return { allowed: false, reason: "request_headers_invalid" };
+  }
+
+  if (counts.cookieHeaderCount !== 1 || typeof request.headers.cookie !== "string") {
+    return { allowed: false, reason: "cookie_header_invalid" };
+  }
+
+  const sessionToken = readSessionCookie(request.headers.cookie);
+  if (!sessionToken) {
+    return { allowed: false, reason: "session_required" };
+  }
+
+  const origin = counts.originHeaderCount === 1
+    ? request.headers.origin
+    : undefined;
+  const csrfToken = counts.csrfHeaderCount === 1
+    ? request.headers["x-csrf-token"]
+    : undefined;
+
+  const decision = evaluateCookieRequestSecurity({
+    method: request.method,
+    origin,
+    originHeaderCount: counts.originHeaderCount,
+    csrfToken,
+    csrfHeaderCount: counts.csrfHeaderCount,
+    sessionToken,
+    allowedOrigins,
+    csrfSecret,
+    methodOverrideHeaderCount: counts.methodOverrideHeaderCount
+  });
+
+  if (!decision.allowed) return decision;
+  return { ...decision, sessionToken };
 }
