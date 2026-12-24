@@ -37,6 +37,24 @@ test("start provisions and activates with authenticated identity, then issues sp
   });
 });
 
+test("start rejects a speaker token for a different room or role", async () => {
+  for (const issued of [
+    { token: "wrong-room", roomName: "another-room", role: "speaker" },
+    { token: "wrong-role", roomName: turn.roomName, role: "listener" }
+  ]) {
+    const service = createGroupAudioApiService({
+      pool,
+      provisionRoom: async () => {},
+      provisionTurn: async () => turn,
+      issueToken: async () => issued
+    });
+    await assert.rejects(
+      service.start({ groupId: "group-id", idempotencyKey: "request-key", authenticatedUser: user }),
+      { code: "audio_speaker_token_binding_mismatch" }
+    );
+  }
+});
+
 test("listener joins only through server registry and receives listener token", async () => {
   const calls = [];
   const service = createGroupAudioApiService({
