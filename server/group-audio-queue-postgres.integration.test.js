@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
+import { createGroupAudioTurn, GroupAudioTurnError } from "./group-audio-turn-repository.js";
 import {
   enqueueGroupAudioQueueRequest,
   offerNextGroupAudioQueueRequest,
-  acceptGroupAudioQueueOffer,
   GroupAudioQueueError
 } from "./group-audio-queue-repository.js";
 
@@ -59,25 +59,39 @@ test("PostgreSQL audio queue preserves FIFO order, two-second offers and account
     assert.equal(replay.request_id, first.request_id);
     assert.equal(replay.alreadyOffered, true);
 
-    await assert.rejects(acceptGroupAudioQueueOffer(pool, {
-      groupId, requestId: first.request_id, authenticatedUser: { id: secondId }
-    }), error => error instanceof GroupAudioQueueError && error.code === "queue_offer_not_for_actor");
+    await assert.rejects(createGroupAudioTurn(pool, {
+      groupId,
+      idempotencyKey: crypto.randomUUID(),
+      queueRequestId: first.request_id,
+      authenticatedUser: { id: secondId }
+    }), error => error instanceof GroupAudioTurnError && error.code === "queue_offer_not_for_actor");
 
-    const accepted = await acceptGroupAudioQueueOffer(pool, {
-      groupId, requestId: first.request_id, authenticatedUser: { id: firstId }
+    const started = await createGroupAudioTurn(pool, {
+      groupId,
+      idempotencyKey: crypto.randomUUID(),
+      queueRequestId: first.request_id,
+      authenticatedUser: { id: firstId }
     });
-    assert.equal(accepted.status, "accepted");
+    assert.equal(started.state, "creating");
+    const consumed = await pool.query(
+      "SELECT status, turn_id, accepted_at, offered_at, offer_expires_at FROM group_audio_queue_requests WHERE request_id = $1",
+      [first.request_id]
+    );
+    assert.equal(consumed.rows[0].status, "consumed");
+    assert.equal(consumed.rows[0].turn_id, started.turnId);
+    assert.ok(consumed.rows[0].accepted_at);
+    assert.equal(consumed.rows[0].offered_at, null);
+    assert.equal(consumed.rows[0].offer_expires_at, null);
 
-    const acceptedReplay = await offerNextGroupAudioQueueRequest(pool, { groupId });
-    assert.equal(acceptedReplay.request_id, first.request_id);
-    assert.equal(acceptedReplay.status, "accepted");
+    await assert.rejects(offerNextGroupAudioQueueRequest(pool, { groupId }),
+      error => error instanceof GroupAudioQueueError && error.code === "floor_busy");
 
     const states = await pool.query(
       "SELECT requester_eitaa_user_id, status FROM group_audio_queue_requests WHERE group_id = $1 ORDER BY queue_position",
       [groupId]
     );
     assert.deepEqual(states.rows, [
-      { requester_eitaa_user_id: firstId, status: "accepted" },
+      { requester_eitaa_user_id: firstId, status: "consumed" },
       { requester_eitaa_user_id: secondId, status: "queued" }
     ]);
   } finally {
