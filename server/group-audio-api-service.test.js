@@ -50,7 +50,7 @@ test("start rejects a speaker token for a different room or role", async () => {
       issueToken: async () => issued
     });
     await assert.rejects(
-      service.start({ groupId: "group-id", idempotencyKey: "request-key", authenticatedUser: user }),
+      service.start({ groupId: "group-id", idempotencyKey: "request-key", queueRequestId, authenticatedUser: user }),
       { code: "audio_speaker_token_binding_mismatch" }
     );
   }
