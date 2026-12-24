@@ -168,3 +168,17 @@ The integration test is included in `npm run check` and `npm run test:security`.
 - Preflight responses vary on Origin, requested method, and requested headers so shared caches do not reuse an incompatible preflight result.
 
 The adapter is covered by dedicated tests and included in syntax/security checks. It is not imported by `server.js`; existing Bearer authentication and current CORS behavior remain unchanged. Do not mount it globally: cookie-authenticated routes must be integrated deliberately after the final HTTPS origins and Eitaa WebView cookie behavior are confirmed.
+
+
+## Frontend authentication audit (verified against `app.js`)
+
+The current browser client does not persist the bearer token in `localStorage` or `sessionStorage`:
+
+- `sessionToken` is a module-local in-memory variable and is cleared on logout, account deletion, or an invalid-session response.
+- `apiRequest()` adds `Authorization: Bearer ...` when a token exists and currently sets `credentials: "omit"`.
+- Initial Eitaa login is a separate `fetch()` call to `/api/v1/auth/eitaa`; it also uses `credentials: "omit"` and reads `result.session.token`.
+- Logout and all authenticated API calls currently depend on the in-memory bearer token. A page reload therefore requires the Eitaa login handoff again.
+
+For a future cookie migration, both fetch paths must be changed deliberately: login must accept the HttpOnly Set-Cookie response and retain only the returned CSRF value in memory; authenticated requests must use `credentials: "include"`; state-changing requests must attach `X-CSRF-Token`; and logout must clear the cookie while revoking the same database session. Do not partially switch only `apiRequest()`: the direct login fetch and every mutating route must move as one tested change.
+
+This audit is documentation only. No frontend code or active authentication behavior was changed.
