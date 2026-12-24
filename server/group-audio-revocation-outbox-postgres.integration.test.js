@@ -168,8 +168,8 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
     }
 
     const [batchA, batchB] = await Promise.all([
-      claimAudioRevocationJobs(pool, { batchSize: 1 }),
-      claimAudioRevocationJobs(pool, { batchSize: 1 })
+      claimAudioRevocationJobs(pool, { batchSize: 1, groupId }),
+      claimAudioRevocationJobs(pool, { batchSize: 1, groupId })
     ]);
     assert.equal(batchA.length, 1);
     assert.equal(batchB.length, 1);
@@ -212,7 +212,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
       assert.equal(participantIdentity, identities[2]);
       assert.equal(idempotencyKey, processedJob.rows[0].revocation_id);
       return { confirmed: true };
-    }, { batchSize: 5 });
+    }, { batchSize: 5, groupId });
     assert.deepEqual(processed, { claimed: 1, completed: 1, retried: 0, staleClaims: 0 });
 
     const completedRow = await pool.query(
