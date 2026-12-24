@@ -302,7 +302,7 @@ Migration 012 adds a participant row for the speaker in the same transaction tha
 
 The revocation outbox now supports multiple jobs per floor lease through a separate `revocation_id` primary key and a unique `(lease_id, participant_identity)` pair. Closing a turn revokes every active participant; membership status loss or deletion revokes that member's participant identity. The worker claims and completes each job independently by `revocation_id`; confirmed completion changes the registry row to `revoked`. The PostgreSQL integration test exercises speaker/listener registration, duplicate listener registration, turn-wide revocation and membership-removal revocation.
 
-This remains database groundwork only. Listener HTTP routes, token issuance, real LiveKit behavior and a supervised worker are not implemented or enabled.
+This remains database groundwork only. Listener HTTP routes, real LiveKit behavior and a supervised worker are not implemented or enabled. A separately tested token-issuer module now exists, but it is not wired to HTTP or production runtime.
 
 ## Idempotent turn provisioning and crash recovery foundation
 
@@ -322,3 +322,22 @@ Unit tests cover initial provisioning, same-key recovery of an already-created r
 ## Bounded active-turn lease renewal
 
 `renewGroupAudioTurn` extends only the exact active speaker's existing unexpired floor lease. It rechecks the active group, authenticated membership, turn/lease binding, speaker participant identity and active registry state under PostgreSQL row locks. Renewal is capped at the original turn creation time plus 25 seconds; it cannot extend an expired lease or keep a PTT turn alive beyond the product's 25-second speaking limit. Each renewal lease remains short (12 seconds) so a missed heartbeat fails closed. This repository operation is tested, but no HTTP renewal route, client heartbeat, LiveKit token refresh, or runtime audio flow is wired yet.
+
+
+## Database-authorized LiveKit turn tokens
+
+`server/livekit-token-issuer.js` now creates short-lived access tokens from the authoritative PostgreSQL participant registry. It does not accept a client-selected role, room name, or participant identity. Inside one transaction it locks the active group, membership, turn, floor lease, and exact participant row; it checks that the authenticated Eitaa user is the registered member, the turn and lease are still active, and that no unfinished revocation job exists for that participant. A speaker must additionally match the exact floor holder and the speaker identity stored on the turn and floor.
+
+The generated JWT is bound to the permanent `bisim-turn-<UUID>` room and the opaque `bisim-<UUID>` participant identity:
+- Speaker tokens explicitly allow publishing only the microphone source; subscribing is allowed and data publishing, room administration, room creation, and room listing are denied.
+- Listener tokens explicitly deny track publishing and data publishing while allowing subscriptions.
+- Speaker token lifetime is bounded by both the current floor expiry and the original 25-second turn deadline. Listener token lifetime is bounded by the turn deadline. A one-second safety margin is subtracted before signing.
+- The API key and secret are read only by the backend issuer and are never included in its return value.
+
+Unit tests inspect the signed JWT claims for both roles and cover invalid identities, expired windows, missing authorization, and signing failures. The PostgreSQL turn integration test exercises the actual authorization query against active speaker and listener rows.
+
+This is still an isolated backend module, not a working audio feature: no HTTP token endpoint, client connection, microphone capture, token-refresh endpoint, or running LiveKit service is wired. LiveKit documents that token expiration affects initial connection but not subsequent reconnects; therefore a short TTL alone is not a revocation mechanism. The per-turn, never-reused room boundary and verified server-side participant revocation remain essential, and self-hosted old-token reconnect behavior still requires testing against the real deployed LiveKit version.
+
+Relevant LiveKit references:
+- https://docs.livekit.io/reference/server-sdk-js/classes/AccessToken.html
+- https://docs.livekit.io/frontends/reference/tokens-grants/
