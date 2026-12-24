@@ -12,6 +12,22 @@ function policyFailureStatus(reason) {
   return 401;
 }
 
+function isValidSessionUser(user) {
+  if (!user || typeof user.id !== "string" || user.id.length === 0 ||
+      typeof user.firstName !== "string" || user.firstName.length > 128 ||
+      !(user.username === null || typeof user.username === "string") ||
+      (typeof user.username === "string" && user.username.length > 64)) {
+    return false;
+  }
+
+  const expiry = user.expiresAt instanceof Date
+    ? user.expiresAt.getTime()
+    : typeof user.expiresAt === "string"
+      ? Date.parse(user.expiresAt)
+      : Number.NaN;
+  return Number.isFinite(expiry);
+}
+
 /**
  * Creates an isolated cookie-session authenticator for future HTTP routes.
  * It validates request Origin/CSRF/cookie policy, then resolves the cookie
@@ -53,8 +69,7 @@ export function createCookieSessionAuthenticator(pool, {
       return { ok: false, status: 401, error: "session_invalid_or_expired" };
     }
 
-    if (!user || typeof user.id !== "string" ||
-        typeof user.expiresAt === "undefined" || user.expiresAt === null) {
+    if (!isValidSessionUser(user)) {
       return { ok: false, status: 503, error: "session_record_invalid" };
     }
 
