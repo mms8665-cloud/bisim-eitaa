@@ -189,7 +189,7 @@ export async function renewGroupAudioTurn(pool, input) {
     await client.query("BEGIN");
     await lockActiveGroupAndMember(client, groupId, userId);
     const eligible = await client.query(
-      `SELECT turn.turn_id
+      `SELECT turn.turn_id, turn.room_name
        FROM group_audio_turns AS turn
        JOIN group_audio_floors AS floor
          ON floor.turn_id = turn.turn_id
@@ -238,6 +238,7 @@ export async function renewGroupAudioTurn(pool, input) {
     await client.query("COMMIT");
     return {
       groupId, turnId, leaseId,
+      roomName: eligible.rows[0].room_name,
       expiresAt: renewed.rows[0].expires_at,
       leaseSeconds: GROUP_AUDIO_TURN_LEASE_SECONDS,
       maximumTurnSeconds: GROUP_AUDIO_TURN_MAX_SECONDS
