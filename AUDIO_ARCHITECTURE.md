@@ -262,6 +262,22 @@ Migration 010 makes floor deletion terminalize a linked turn, including membersh
 
 These functions are repository groundwork only and are not called by HTTP routes or production runtime. There is no idempotency-key contract yet for retrying a create request after an ambiguous client/network timeout. No LiveKit room provisioning, token issuance, audio endpoint, client microphone flow, or running worker was added. Unit tests cover repository transaction ordering and validation. The PostgreSQL integration test now exercises concurrent turn creation, activation against the exact floor, end-triggered outbox creation, revocation fencing before the next turn, and unique room names. CI must still prove all migrations and lifecycle/cascade behavior on the current commit.
 
+## LiveKit per-turn room provisioner foundation
+
+The repository now includes `server/livekit-turn-room-provisioner.js`, using the pinned `livekit-server-sdk@2.21.0`:
+
+- It accepts only the backend-generated `bisim-turn-<UUID>` room-name form and a valid internal turn UUID. It does not accept a group ID, account ID, or arbitrary client-selected room name.
+- It explicitly creates rooms with a 20-participant limit, matching the currently enforced free-group capacity, and a bounded empty-room lifetime.
+- It stores a non-secret metadata binding between the room and the internal turn UUID. The metadata contains no Eitaa identity or account data.
+- If the create request has an ambiguous outcome, it lists only that exact room name and accepts recovery only if the room name, turn metadata, participant limit, and empty timeout all match. Missing or conflicting read-back fails closed.
+- It never deletes or reuses a room name. It does not activate the database turn, issue access tokens, or change any participant permission.
+
+Unit tests use an injected fake RoomServiceClient. They cover argument validation, exact room settings, ambiguous-create read-back, and rejection of mismatched or unconfirmed rooms; they do not prove behavior against a running LiveKit server. The provisioner is not yet called by an HTTP route or production runtime. A process crash between remote room creation and database activation still requires a durable recovery workflow before production use.
+
+The SDK's documented `createRoom` and `listRooms` methods and room configuration fields are described in the official v2.21.0 references:
+- https://docs.livekit.io/reference/server-sdk-js/classes/RoomServiceClient.html
+- https://docs.livekit.io/reference/server-sdk-js/interfaces/CreateOptions.html
+
 ## Current status
 
 The repository contains PostgreSQL floor-lease and durable-revocation groundwork, a tested batch processor, a tested injectable worker loop, and a pinned/tested-with-mocks LiveKit Server SDK adapter. It still has no started worker service, configured LiveKit server, verified self-hosted token-reconnect behavior, audio endpoint, client SDK, or microphone flow. The existing status endpoint correctly reports `realtimeAudio: not_implemented`. These foundations do not change runtime behavior or imply that voice calling is available.
