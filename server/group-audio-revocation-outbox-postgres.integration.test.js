@@ -179,7 +179,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
 
     const first = batchA[0];
     assert.equal(await completeAudioRevocationJob(pool, {
-      leaseId: first.lease_id, claimToken: first.claim_token
+      revocationId: first.revocation_id, claimToken: first.claim_token
     }), true);
     assert.equal(await completeAudioRevocationJob(pool, {
       leaseId: first.lease_id, claimToken: first.claim_token
@@ -187,7 +187,7 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
 
     const second = batchB[0];
     assert.equal(await retryAudioRevocationJob(pool, {
-      leaseId: second.lease_id, claimToken: second.claim_token, errorCode: "remote_timeout"
+      revocationId: second.revocation_id, claimToken: second.claim_token, errorCode: "remote_timeout"
     }), true);
     const retryRow = await pool.query(
       "SELECT state, attempts, last_error_code, claim_token, next_attempt_at > NOW() AS delayed FROM group_audio_revocation_outbox WHERE lease_id = $1",
@@ -206,10 +206,11 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
     );
 
     const { processAudioRevocationBatch } = await import("./group-audio-revocation-worker.js");
+    const processedJob = await pool.query("SELECT revocation_id FROM group_audio_revocation_outbox WHERE lease_id = $1", [leaseIds[2]]);
     const processed = await processAudioRevocationBatch(pool, async ({ roomName, participantIdentity, idempotencyKey }) => {
       assert.equal(roomName, roomNames[2]);
       assert.equal(participantIdentity, identities[2]);
-      assert.equal(idempotencyKey, leaseIds[2]);
+      assert.equal(idempotencyKey, processedJob.revocation_id);
       return { confirmed: true };
     }, { batchSize: 5 });
     assert.deepEqual(processed, { claimed: 1, completed: 1, retried: 0, staleClaims: 0 });
