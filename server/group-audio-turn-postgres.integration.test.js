@@ -311,6 +311,7 @@ test("PostgreSQL turn renewal is bound to the active speaker and stops at 25 sec
       groupId, turnId: turn.turnId, leaseId: turn.leaseId,
       authenticatedUser: { id: speakerId }
     });
+    assert.equal(renewed.roomName, turn.roomName);
     assert.equal(renewed.maximumTurnSeconds, 25);
     const bounded = await pool.query(
       `SELECT expires_at > NOW() AS still_valid,
