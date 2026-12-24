@@ -369,7 +369,14 @@ The backend now contains a PostgreSQL-backed FIFO request queue:
 
 PostgreSQL integration coverage now verifies FIFO order, exact two-second expiry, account binding, atomic queue-to-turn consumption, completion on turn close, and that the next member is not offered a turn until revocation is confirmed.
 
-**Still missing:** queue enqueue/poll/cancel HTTP endpoints, delivery of the «نوبت صحبت شماست» notification to the Eitaa client, a mounted audio API, and client-side microphone/PTT flow. The queue and audio service remain backend foundations; no usable voice feature is deployed. The API status must remain `realtimeAudio: not_implemented`.
+The queue application service and isolated HTTP handler are now implemented:
+
+- `POST /api/v1/groups/:groupId/audio/queue` enqueues the authenticated member.
+- `GET /api/v1/groups/:groupId/audio/queue` returns only that member's own request state, FIFO position, and offer expiry.
+- `POST /api/v1/groups/:groupId/audio/queue/cancel` cancels only that member's queued/offered request; request IDs and user IDs are not accepted from the client.
+- A status poll first verifies active group membership, then attempts queue advancement. It does not expose other members' identities or requests.
+
+**Important limitation:** the handler is intentionally not mounted in `server.js`. Polling is not a reliable push-notification system; the Eitaa client still needs an authenticated polling/notification strategy and the «نوبت صحبت شماست» UI. The PTT audio routes are also not mounted, and client-side microphone/PTT flow is absent. The queue and audio service remain backend foundations; no usable voice feature is deployed. The API status must remain `realtimeAudio: not_implemented`.
 
 ## Standalone revocation worker executable
 
