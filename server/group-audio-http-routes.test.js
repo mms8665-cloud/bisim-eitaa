@@ -6,6 +6,7 @@ const groupId = "11111111-1111-4111-8111-111111111111";
 const turnId = "22222222-2222-4222-8222-222222222222";
 const leaseId = "33333333-3333-4333-8333-333333333333";
 const idempotencyKey = "44444444-4444-4444-8444-444444444444";
+const queueRequestId = "55555555-5555-4555-8555-555555555555";
 const user = { id: "verified-account" };
 
 function harness({ method = "POST", pathname, body = {}, userValue = user, service = {} } = {}) {
@@ -27,11 +28,11 @@ test("start route uses only authenticated session identity and returns speaker t
   let received;
   const h = harness({
     pathname: `/api/v1/groups/${groupId}/audio/turns`,
-    body: { idempotencyKey },
+    body: { idempotencyKey, queueRequestId },
     service: { start: async input => { received = input; return { role: "speaker", token: "jwt" }; } }
   });
   assert.equal(await h.run(), true);
-  assert.deepEqual(received, { groupId, idempotencyKey, authenticatedUser: user });
+  assert.deepEqual(received, { groupId, idempotencyKey, queueRequestId, authenticatedUser: user });
   assert.equal(h.calls[0].status, 201);
   assert.equal(h.calls[0].payload.turn.role, "speaker");
 });
