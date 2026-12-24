@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "Dockerfile"
+      - "compose.yaml"
+      - "DEPLOYMENT.md"
+      - "AUDIO_ARCHITECTURE.md"
       - "app.js"
       - "config.js"
       - "index.html"
@@ -15,6 +18,9 @@ on:
     branches: [main]
     paths:
       - "Dockerfile"
+      - "compose.yaml"
+      - "DEPLOYMENT.md"
+      - "AUDIO_ARCHITECTURE.md"
       - "app.js"
       - "config.js"
       - "index.html"
