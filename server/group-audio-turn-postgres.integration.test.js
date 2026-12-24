@@ -135,6 +135,37 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     const next = await createGroupAudioTurn(pool, { groupId, idempotencyKey: crypto.randomUUID(), authenticatedUser: { id: holderId } });
     assert.notEqual(next.roomName, created.roomName, "a later turn must never reuse the previous room name");
     assert.notEqual(next.turnId, created.turnId);
+    await activateGroupAudioTurn(pool, {
+      groupId, turnId: next.turnId, leaseId: next.leaseId,
+      authenticatedUser: { id: holderId }
+    });
+    const listenerMemberId = holderId === firstId ? secondId : firstId;
+    const nextListener = await registerGroupAudioTurnListener(pool, {
+      groupId, turnId: next.turnId, authenticatedUser: { id: listenerMemberId }
+    });
+    await pool.query(
+      "UPDATE group_memberships SET status = 'removed', updated_at = NOW() WHERE group_id = $1 AND eitaa_user_id = $2",
+      [groupId, listenerMemberId]
+    );
+    const removalJob = await pool.query(
+      "SELECT revocation_id, participant_identity, state FROM group_audio_revocation_outbox WHERE lease_id = $1",
+      [next.leaseId]
+    );
+    assert.equal(removalJob.rowCount, 1, "membership removal must revoke that member's listener identity");
+    assert.equal(removalJob.rows[0].participant_identity, nextListener.participant_identity);
+    assert.equal(removalJob.rows[0].state, "pending");
+    const { claimAudioRevocationJobs, completeAudioRevocationJob } = await import("./group-audio-revocation-worker.js");
+    const removalJobs = await claimAudioRevocationJobs(pool, { batchSize: 10 });
+    const memberRemovalJob = removalJobs.find(job => job.revocation_id === removalJob.rows[0].revocation_id);
+    assert.ok(memberRemovalJob);
+    assert.equal(await completeAudioRevocationJob(pool, {
+      revocationId: memberRemovalJob.revocation_id, claimToken: memberRemovalJob.claim_token
+    }), true);
+    const removedParticipant = await pool.query(
+      "SELECT state FROM group_audio_turn_participants WHERE participant_id = $1",
+      [nextListener.participant_id]
+    );
+    assert.equal(removedParticipant.rows[0].state, "revoked");
   } finally {
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
