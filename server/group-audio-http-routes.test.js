@@ -114,6 +114,8 @@ test("unmatched path is left for the main router and unsupported method is rejec
 test("maps stale or terminal turn states to conflict and missing turns to not found", async () => {
   const cases = [
     ["turn_not_found", 404],
+    ["turn_lease_expired", 409],
+    ["turn_not_provisionable", 409],
     ["turn_not_active", 409],
     ["turn_not_activatable", 409],
     ["turn_not_renewable", 409],
