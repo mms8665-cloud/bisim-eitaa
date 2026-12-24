@@ -223,7 +223,7 @@ References:
 
 The schema, worker room targeting, and database-only per-turn repository have been implemented. The remaining work is runtime integration and security proof:
 
-1. Add an idempotency contract for turn creation so a retried request after an ambiguous network timeout cannot create a second turn or accidentally issue a second speaker grant.
+1. ~~Add an idempotency contract for turn creation.~~ Implemented in migration 011 and `group-audio-turn-repository.js`; the request key is mandatory, account/group-bound, transactionally stored, and replay returns the original turn. Unit and PostgreSQL integration tests cover replay and key misuse. It remains to verify the updated CI run.
 2. Add a LiveKit room-provisioning adapter using the pinned SDK. It must create only the exact backend-generated room name, enforce the current free-group participant cap, use bounded network timeouts, and fail closed on ambiguous results.
 3. Define safe recovery for a turn left in `creating` when room creation succeeds remotely but the API process crashes before database activation. Recovery must never issue a token for an unverified or terminal turn.
 4. Add authenticated HTTP routes for starting, joining/listening to, renewing, and ending turns. Recheck session, active group, and membership on every operation. Clients must not submit room names, participant identities, or LiveKit grants.
