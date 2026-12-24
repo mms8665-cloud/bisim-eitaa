@@ -47,6 +47,9 @@ export function createGroupAudioQueueApiService({
   }
 
   async function snapshot(groupId, authenticatedUser) {
+    // Authenticate group membership before a status poll is allowed to advance
+    // or expire anyone else's FIFO offer.
+    await getStatus(pool, { groupId, authenticatedUser });
     const blockedBy = await advance(groupId);
     const request = await getStatus(pool, { groupId, authenticatedUser });
     return {
