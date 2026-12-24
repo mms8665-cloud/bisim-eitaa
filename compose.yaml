@@ -1,0 +1,41 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: bisim-eitaa:local
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ./server/.env
+    ports:
+      - "${PORT:-3000}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  audio-worker:
+    image: bisim-eitaa:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles:
+      - audio
+    command:
+      - npm
+      - run
+      - audio-worker
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    env_file:
+      - ./server/.env
+    healthcheck:
+      disable: true
