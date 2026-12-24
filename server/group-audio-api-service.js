@@ -44,9 +44,12 @@ export function createGroupAudioApiService({
   }
 
   return Object.freeze({
-    async start({ groupId, idempotencyKey, authenticatedUser }) {
+    async start({ groupId, idempotencyKey, queueRequestId, authenticatedUser }) {
+      if (typeof queueRequestId !== "string" || !queueRequestId.trim()) {
+        throw new GroupAudioTurnError("invalid_queue_request_id");
+      }
       const turn = await provisionTurn(pool, {
-        groupId, idempotencyKey, authenticatedUser
+        groupId, idempotencyKey, queueRequestId, authenticatedUser
       }, { provisionRoom, createTurn });
       const issued = await tokenFor(groupId, turn.turnId, authenticatedUser);
       if (issued.role !== "speaker" || issued.roomName !== turn.roomName) {
