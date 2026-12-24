@@ -3,6 +3,7 @@ const DEFAULT_BATCH_SIZE = 10;
 const BASE_RETRY_SECONDS = 5;
 const MAX_RETRY_SECONDS = 15 * 60;
 const ERROR_CODE_PATTERN = /^[a-zA-Z0-9_.:-]{1,120}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function safeErrorCode(error) {
   const candidate = typeof error?.code === "string" ? error.code : "revocation_failed";
@@ -15,9 +16,13 @@ function validatePool(pool) {
 
 export async function claimAudioRevocationJobs(pool, {
   batchSize = DEFAULT_BATCH_SIZE,
-  visibilityTimeoutSeconds = DEFAULT_VISIBILITY_TIMEOUT_SECONDS
+  visibilityTimeoutSeconds = DEFAULT_VISIBILITY_TIMEOUT_SECONDS,
+  groupId = null
 } = {}) {
   validatePool(pool);
+  if (groupId !== null && (typeof groupId !== "string" || !UUID_PATTERN.test(groupId))) {
+    throw new Error("invalid_group_id");
+  }
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 100) throw new Error("invalid_batch_size");
   if (!Number.isInteger(visibilityTimeoutSeconds) || visibilityTimeoutSeconds < 10 || visibilityTimeoutSeconds > 3600)
     throw new Error("invalid_visibility_timeout");
@@ -28,9 +33,12 @@ export async function claimAudioRevocationJobs(pool, {
          SELECT revocation_id
          FROM group_audio_revocation_outbox
          WHERE
-           (state IN ('pending', 'retry') AND next_attempt_at <= NOW())
-           OR
-           (state = 'processing' AND claimed_at <= NOW() - make_interval(secs => $2))
+           (
+             (state IN ('pending', 'retry') AND next_attempt_at <= NOW())
+             OR
+             (state = 'processing' AND claimed_at <= NOW() - make_interval(secs => $2))
+           )
+           AND ($3::uuid IS NULL OR group_id = $3::uuid)
          ORDER BY next_attempt_at, created_at
          LIMIT $1
          FOR UPDATE SKIP LOCKED
@@ -45,7 +53,7 @@ export async function claimAudioRevocationJobs(pool, {
        WHERE job.revocation_id = due_jobs.revocation_id
        RETURNING job.revocation_id, job.lease_id, job.group_id, job.participant_identity,
                  job.livekit_room_name, job.turn_id, job.claim_token, job.attempts`,
-      [batchSize, visibilityTimeoutSeconds]
+      [batchSize, visibilityTimeoutSeconds, groupId]
     );
     return result.rows;
   } finally {
