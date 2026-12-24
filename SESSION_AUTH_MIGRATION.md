@@ -29,6 +29,20 @@ Changing the CSRF secret invalidates the CSRF values for existing sessions and r
 
 These helpers are preparation only. They do not issue cookies, authenticate requests, enforce Origin checks, or block CSRF until they are deliberately integrated and tested across every state-changing route.
 
+## Verified current implementation details
+
+The current session repository creates a 32-byte random Base64URL token and stores only its SHA-256 hash. The database session expires after exactly seven days. The future cookie Max-Age must not exceed the remaining database session lifetime; the current cookie helper's seven-day default is only a serialization default, not permission to extend a session.
+
+The current `server.js` CORS behavior is not cookie-ready:
+
+- It reflects an Origin only when the exact string is present in `ALLOWED_ORIGINS`.
+- It does not send `Access-Control-Allow-Credentials: true`.
+- It currently allows only `Content-Type, Authorization`, not `X-CSRF-Token`.
+- It does not reject a missing Origin for state-changing requests.
+- It accepts configured allowlist strings without validating that each is a canonical HTTPS origin.
+
+These are observations about the current code, not claims that cookie authentication is enabled. Keep the existing Bearer flow unchanged until the final origin topology is known and the complete CORS/Origin/CSRF policy is implemented and tested.
+
 ## Required deployment decisions
 
 Before enabling cookies, record the final HTTPS API origin and the exact HTTPS frontend origins. Do not use wildcard origins with credentialed requests.
