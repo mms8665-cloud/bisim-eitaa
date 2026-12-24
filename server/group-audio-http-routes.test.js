@@ -155,7 +155,7 @@ test("classifies invalid authenticated identities as forbidden and corrupted par
 test("returns 200 when a start request replays an existing idempotent turn", async () => {
   const h = harness({
     pathname: `/api/v1/groups/${groupId}/audio/turns`,
-    body: { idempotencyKey },
+    body: { idempotencyKey, queueRequestId },
     service: { start: async () => ({ turnId, replayed: true }) }
   });
   await h.run();
