@@ -317,3 +317,8 @@ This remains database groundwork only. Listener HTTP routes, token issuance, rea
 The floor lease currently lasts 12 seconds. The service requires at least one second of lease time remaining before starting remote provisioning; PostgreSQL activation is the final authoritative expiry check. If provisioning cannot be confirmed before expiry, the turn is not activated. An expired turn must be abandoned and a new request must use a fresh idempotency key after normal floor/outbox cleanup; never extend an expired lease or reuse its room name.
 
 Unit tests cover initial provisioning, same-key recovery of an already-created room, expired and terminal turn rejection, mismatched room rejection, ambiguous provisioning failure, and active idempotent replay. The service is an injectable module only: it is not wired to an HTTP route, does not mint LiveKit tokens, and does not start the revocation worker. It does not prove real LiveKit behavior; the exact self-hosted server reconnect/old-token isolation tests remain mandatory.
+
+
+## Bounded active-turn lease renewal
+
+`renewGroupAudioTurn` extends only the exact active speaker's existing unexpired floor lease. It rechecks the active group, authenticated membership, turn/lease binding, speaker participant identity and active registry state under PostgreSQL row locks. Renewal is capped at the original turn creation time plus 25 seconds; it cannot extend an expired lease or keep a PTT turn alive beyond the product's 25-second speaking limit. Each renewal lease remains short (12 seconds) so a missed heartbeat fails closed. This repository operation is tested, but no HTTP renewal route, client heartbeat, LiveKit token refresh, or runtime audio flow is wired yet.
