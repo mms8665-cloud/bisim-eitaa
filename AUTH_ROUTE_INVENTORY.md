@@ -39,6 +39,10 @@ When mounted behind cookie authentication, POST routes require Origin and CSRF v
 
 The audio turn HTTP handler is also not mounted. Its start, listen, renew, end, and token-issuance operations must be included in the same central authentication/CSRF policy before activation. Never expose LiveKit signing credentials or accept client-selected participant identity, room name, or role.
 
+## Current CORS behavior observed in server.js
+
+The existing server reflects only exact configured Origin strings, but it does not enable credentialed CORS, does not allow the future CSRF header, and does not reject missing Origin on state-changing requests. Configured origin strings are not currently validated as canonical HTTPS origins. Treat this as a migration blocker: do not simply add credentialed CORS headers without also enforcing the Origin and CSRF checks described below.
+
 ## Migration invariants
 
 1. Every route marked "Cookie session" must obtain identity only from the validated session cookie after migration.
