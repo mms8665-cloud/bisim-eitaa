@@ -83,7 +83,8 @@ test("does not accept an existing room with a different turn binding or capacity
 });
 
 test("does not accept a room with a different participant limit", async () => {
-  const mock = service({ created: room({ maxParticipants: 50 }) });
+  const wrongRoom = room({ maxParticipants: 50 });
+  const mock = service({ created: wrongRoom, listed: [wrongRoom] });
   const provision = createLiveKitTurnRoomProvisioner({ roomService: mock.client });
   await assert.rejects(
     provision({ turnId: TURN_ID, roomName: ROOM_NAME }),
