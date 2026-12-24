@@ -84,9 +84,9 @@ export function createGroupAudioApiService({
     },
 
     async renew({ groupId, turnId, leaseId, authenticatedUser }) {
-      await renewTurn(pool, { groupId, turnId, leaseId, authenticatedUser });
+      const renewed = await renewTurn(pool, { groupId, turnId, leaseId, authenticatedUser });
       const issued = await tokenFor(groupId, turnId, authenticatedUser);
-      if (issued.role !== "speaker") {
+      if (issued.role !== "speaker" || issued.roomName !== renewed.roomName) {
         throw new LiveKitTokenIssuerError("audio_speaker_token_binding_mismatch");
       }
       return {
