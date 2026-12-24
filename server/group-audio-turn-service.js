@@ -41,8 +41,16 @@ export async function provisionAndActivateGroupAudioTurn(
 
   const turn = await createTurn(pool, input);
   if (turn?.state === "active") {
-    // An idempotent retry of an already activated request must not provision
-    // again or mint a new speaker grant.
+    // An idempotent replay is usable only while the authoritative lease and
+    // speaker registry row are still active. A stale turn must fail closed.
+    const expiresAt = Date.parse(turn.expiresAt);
+    if (!Number.isFinite(expiresAt)
+      || expiresAt <= now() + minimumLeaseRemainingMs) {
+      throw new GroupAudioTurnError("turn_lease_expired");
+    }
+    if (turn.speakerParticipantState !== "active") {
+      throw new GroupAudioTurnError("speaker_participant_not_active");
+    }
     return turn;
   }
   if (turn?.state !== "creating") {
