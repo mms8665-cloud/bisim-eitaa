@@ -58,13 +58,12 @@ test("server route declarations match the reviewed route inventory", () => {
     "A regex route was added, removed, or changed; review and update this test and AUTH_ROUTE_INVENTORY.md.");
 
   const exactRoutes = [...server.matchAll(/(?:request\.url|requestPath)\s*===\s*"([^"]+)"/g)]
-    .map((match) => match[1])
-    .filter((path) => expectedExactRoutes.includes(path));
+    .map((match) => match[1]);
   assert.deepEqual(sorted(exactRoutes), sorted(expectedExactRoutes),
     "An exact route was added, removed, or changed; review and update this test and AUTH_ROUTE_INVENTORY.md.");
 
   for (const route of documentedRoutes) {
-    assert.ok(inventory.includes(`| ${route} |`),
+    assert.ok(inventory.includes(`| GET | \`${route}\` |`) || inventory.includes(`| POST | \`${route}\` |`),
       `Route missing from AUTH_ROUTE_INVENTORY.md: ${route}`);
   }
 });
@@ -91,7 +90,7 @@ test("every frontend state-changing API call site is represented in the route in
     "/api/v1/me/delete", "/api/v1/auth/logout"
   ];
   for (const route of mutatingInventoryRoutes) {
-    assert.ok(inventory.includes(`| POST | ${route} |`),
+    assert.ok(inventory.includes(`| POST | \`${route}\` |`),
       `Mutating route missing POST/CSRF migration classification: ${route}`);
   }
 
