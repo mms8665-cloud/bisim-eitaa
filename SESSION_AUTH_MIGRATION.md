@@ -119,3 +119,17 @@ The adapter is not mounted or imported by `server.js`. It does not set CORS head
 - Is covered by `cookie-session-auth.test.js`, included in the server syntax checks and `npm run test:security`.
 
 This is still an isolated adapter only. It is not imported by `server.js`, no cookie is issued or read by the live API, the frontend continues using its in-memory Bearer token, and the current CORS behavior is unchanged. Do not mount it until the final API/frontend origins, credentialed CORS and preflight handling, Eitaa Android WebView cookie behavior, login/logout cookie lifecycle, and every authenticated route have been tested together.
+
+
+## Isolated cookie login/logout response lifecycle
+
+`server/cookie-session-lifecycle.js` now exports:
+
+- `buildSessionCookieLoginResult(session, { csrfSecret, sameSite, now })`: creates the `Set-Cookie` value and session-bound CSRF value for a database session.
+- `buildSessionCookieLogoutHeader({ sameSite })`: creates the matching secure cookie-clearing header.
+
+The login helper calculates `Max-Age` from the remaining `expiresAt` returned by PostgreSQL, rounds down to whole seconds, rejects expired/almost-expired sessions, and caps the cookie lifetime at seven days. It does not trust or extend the session using a client-provided lifetime. Its return object contains the cookie header, CSRF token, database expiry, and bounded lifetime, but never returns the raw session token. The logout helper clears the same `__Host-` cookie with matching `Path`, `HttpOnly`, `Secure`, and `SameSite` attributes.
+
+Tests cover remaining-lifetime calculation, the seven-day cap, expired sessions, malformed values, CSRF configuration, and logout attributes. Both files are included in `npm run check` and `npm run test:security`.
+
+This remains preparation code only: `server.js` does not call these helpers, login still returns a Bearer token, logout still revokes Bearer sessions, and no cookie is issued or cleared by the running API. Production integration remains blocked on the final HTTPS API origin, CORS/preflight and Origin enforcement, and real Eitaa Android WebView cookie testing.
