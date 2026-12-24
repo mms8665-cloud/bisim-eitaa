@@ -6,7 +6,7 @@ ALTER TABLE group_audio_queue_requests
 ALTER TABLE group_audio_queue_requests
   ADD CONSTRAINT group_audio_queue_request_turn_fk
   FOREIGN KEY (turn_id) REFERENCES group_audio_turns (turn_id)
-  ON DELETE RESTRICT;
+  ON DELETE SET NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS group_audio_queue_request_turn_unique_idx
   ON group_audio_queue_requests (turn_id)
