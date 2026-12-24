@@ -93,3 +93,16 @@ This document and the cookie helper are preparation only. No cookie is currently
 The adapter must count headers from Node's `request.rawHeaders`; normalized `request.headers` alone is not sufficient for detecting duplicates. The helper does not parse cookies, authenticate a database session, issue CORS headers, or inspect a live HTTP request. It is not imported by `server.js` and does not change current Bearer authentication.
 
 Unit tests were added in `server/request-security-policy.test.js`, and the backend syntax-check script includes both new files. GitHub Actions did not return a workflow run for the latest contents-API commit, so CI/test execution is not confirmed. Treat this as code added and refetched from `main`, not as a tested or deployed security control.
+
+
+## Isolated cookie HTTP request adapter
+
+`authorizeCookieHttpRequest(request, { allowedOrigins, csrfSecret })` is now exported from `server/request-security-policy.js`. It adapts a Node.js IncomingMessage into the existing pure policy check:
+
+- Counts Origin, CSRF, Cookie, and method-override headers from `request.rawHeaders`.
+- Requires exactly one Cookie header and exactly one valid `__Host-bisim_session` cookie value.
+- Rejects duplicate Cookie headers and duplicate session-cookie names.
+- Requires a trusted Origin for every accepted request and CSRF for state-changing methods.
+- Returns the session token only to its server-side caller after policy checks pass; the caller must still validate it against the database with `findSessionUser()`.
+
+The adapter is not mounted or imported by `server.js`. It does not set CORS headers, issue cookies, query the database, or change Bearer authentication. Preflight handling and production Origin/CORS configuration remain separate deployment work. Tests cover valid requests, missing/duplicate cookie headers, malformed cookies, and the underlying policy.
