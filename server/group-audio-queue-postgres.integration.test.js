@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
-import { createGroupAudioTurn, GroupAudioTurnError } from "./group-audio-turn-repository.js";
+import { createGroupAudioTurn, endGroupAudioTurn, GroupAudioTurnError } from "./group-audio-turn-repository.js";
 import {
   enqueueGroupAudioQueueRequest,
   offerNextGroupAudioQueueRequest,
@@ -94,6 +94,39 @@ test("PostgreSQL audio queue preserves FIFO order, two-second offers and account
       { requester_eitaa_user_id: firstId, status: "consumed" },
       { requester_eitaa_user_id: secondId, status: "queued" }
     ]);
+
+    const ended = await endGroupAudioTurn(pool, {
+      groupId, turnId: started.turnId, leaseId: started.leaseId,
+      authenticatedUser: { id: firstId }
+    });
+    assert.equal(ended.ended, true);
+    const completedRequest = await pool.query(
+      "SELECT status FROM group_audio_queue_requests WHERE request_id = $1",
+      [first.request_id]
+    );
+    assert.equal(completedRequest.rows[0].status, "completed");
+
+    await assert.rejects(offerNextGroupAudioQueueRequest(pool, { groupId }),
+      error => error instanceof GroupAudioQueueError && error.code === "floor_revocation_pending");
+
+    const revocation = await pool.query(
+      `UPDATE group_audio_revocation_outbox
+       SET state = 'processing', claimed_at = NOW(), claim_token = gen_random_uuid()
+       WHERE group_id = $1
+       RETURNING revocation_id, claim_token`,
+      [groupId]
+    );
+    assert.equal(revocation.rowCount, 1);
+    const { completeAudioRevocationJob } = await import("./group-audio-revocation-worker.js");
+    assert.equal(await completeAudioRevocationJob(pool, {
+      revocationId: revocation.rows[0].revocation_id,
+      claimToken: revocation.rows[0].claim_token
+    }), true);
+
+    const nextOffer = await offerNextGroupAudioQueueRequest(pool, { groupId });
+    assert.equal(nextOffer.request_id, second.request_id);
+    assert.equal(nextOffer.requester_eitaa_user_id, secondId);
+    assert.equal(nextOffer.status, "offered");
   } finally {
     await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
