@@ -341,3 +341,17 @@ This is still an isolated backend module, not a working audio feature: no HTTP t
 Relevant LiveKit references:
 - https://docs.livekit.io/reference/server-sdk-js/classes/AccessToken.html
 - https://docs.livekit.io/frontends/reference/tokens-grants/
+
+
+## Authenticated PTT HTTP route-handler groundwork
+
+`server/group-audio-http-routes.js` now defines the HTTP contract for four POST operations:
+
+- `POST /api/v1/groups/:groupId/audio/turns` starts or idempotently replays a speaker turn. The body contains only a UUID `idempotencyKey`.
+- `POST /api/v1/groups/:groupId/audio/turns/:turnId/listen` registers the authenticated member as a listener.
+- `POST /api/v1/groups/:groupId/audio/turns/:turnId/renew` renews the exact speaker lease and returns a fresh short-lived token. The body contains only `leaseId`.
+- `POST /api/v1/groups/:groupId/audio/turns/:turnId/end` ends the exact speaker turn and relies on the database triggers to enqueue participant revocation. The body contains only `leaseId`.
+
+The handler obtains identity only through an injected session-authentication callback. It rejects extra body fields, invalid UUIDs, unsupported methods, unauthenticated requests, and disabled audio service. It never accepts a client role, LiveKit room name, participant identity, or Eitaa account ID.
+
+The handler and its route-contract tests are included in backend syntax checks. **Important:** this module is not mounted in `server.js` yet. The public status remains `realtimeAudio: not_implemented`; no HTTP audio endpoint is live. Before mounting it, the application must have a separately supervised revocation worker with health/alerting and graceful shutdown, and the per-turn old-token isolation property must be verified against the exact self-hosted LiveKit release. The API must remain disabled until those gates are satisfied.
