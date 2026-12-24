@@ -91,6 +91,8 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     assert.equal(replay.turnId, created.turnId);
     assert.equal(replay.roomName, created.roomName);
     assert.equal(replay.leaseId, created.leaseId);
+    assert.equal(replay.state, "active");
+    assert.equal(replay.speakerParticipantState, "active");
 
     await assert.rejects(createGroupAudioTurn(pool, {
       groupId, idempotencyKey: crypto.randomUUID(),
