@@ -67,6 +67,7 @@ jobs:
       - name: Run backend and PostgreSQL integration tests
         run: npm test
       - name: Validate Docker Compose configuration
+        working-directory: .
         run: |
           cp server/.env.example server/.env
           trap 'rm -f server/.env' EXIT
