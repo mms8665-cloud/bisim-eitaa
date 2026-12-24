@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const GROUP_AUDIO_TURN_LEASE_SECONDS = 12;
+export const GROUP_AUDIO_TURN_MAX_SECONDS = 25;
 
 export class GroupAudioTurnError extends Error {
   constructor(code) {
@@ -64,7 +66,7 @@ export async function createGroupAudioTurn(pool, input) {
   const leaseId = crypto.randomUUID();
   const roomName = `bisim-turn-${crypto.randomUUID()}`;
   const participantIdentity = `bisim-${crypto.randomUUID()}`;
-  const leaseSeconds = 12;
+  const leaseSeconds = GROUP_AUDIO_TURN_LEASE_SECONDS;
   const client = await pool.connect();
 
   try {
@@ -162,6 +164,83 @@ export async function createGroupAudioTurn(pool, input) {
     return {
       groupId, turnId, leaseId, roomName, participantIdentity,
       expiresAt: inserted.rows[0].expires_at, leaseSeconds, state: "creating", replayed: false
+    };
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Renews the exact active speaker lease while preserving the 25-second
+ * maximum turn duration measured from the original PTT request.
+ */
+export async function renewGroupAudioTurn(pool, input) {
+  validatePool(pool);
+  const groupId = normalizeUuid(input?.groupId, "invalid_group_id");
+  const turnId = normalizeUuid(input?.turnId, "invalid_turn_id");
+  const leaseId = normalizeUuid(input?.leaseId, "invalid_lease_id");
+  const userId = normalizeUser(input?.authenticatedUser);
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await lockActiveGroupAndMember(client, groupId, userId);
+    const eligible = await client.query(
+      `SELECT turn.turn_id
+       FROM group_audio_turns AS turn
+       JOIN group_audio_floors AS floor
+         ON floor.turn_id = turn.turn_id
+        AND floor.group_id = turn.group_id
+        AND floor.lease_id = turn.lease_id
+       JOIN group_audio_turn_participants AS speaker
+         ON speaker.turn_id = turn.turn_id
+        AND speaker.group_id = turn.group_id
+        AND speaker.lease_id = turn.lease_id
+        AND speaker.room_name = turn.room_name
+        AND speaker.participant_identity = turn.participant_identity
+        AND speaker.member_eitaa_user_id = $4
+        AND speaker.role = 'speaker'
+        AND speaker.state = 'active'
+       WHERE turn.turn_id = $1 AND turn.group_id = $2 AND turn.lease_id = $3
+         AND turn.state = 'active'
+         AND floor.holder_eitaa_user_id = $4
+         AND floor.expires_at > NOW()
+         AND turn.created_at + make_interval(secs => $5) > NOW()
+       FOR UPDATE OF turn, floor, speaker`,
+      [turnId, groupId, leaseId, userId, GROUP_AUDIO_TURN_MAX_SECONDS]
+    );
+    if (!eligible.rows[0]) throw new GroupAudioTurnError("turn_not_renewable");
+
+    const renewed = await client.query(
+      `UPDATE group_audio_floors AS floor
+       SET expires_at = LEAST(
+             NOW() + make_interval(secs => $5),
+             turn.created_at + make_interval(secs => $6)
+           ),
+           updated_at = NOW()
+       FROM group_audio_turns AS turn
+       WHERE floor.group_id = $1
+         AND floor.holder_eitaa_user_id = $2
+         AND floor.lease_id = $3
+         AND floor.turn_id = $4
+         AND floor.expires_at > NOW()
+         AND turn.turn_id = floor.turn_id
+         AND turn.state = 'active'
+         AND turn.created_at + make_interval(secs => $6) > NOW()
+       RETURNING floor.expires_at`,
+      [groupId, userId, leaseId, turnId,
+        GROUP_AUDIO_TURN_LEASE_SECONDS, GROUP_AUDIO_TURN_MAX_SECONDS]
+    );
+    if (!renewed.rows[0]) throw new GroupAudioTurnError("turn_not_renewable");
+    await client.query("COMMIT");
+    return {
+      groupId, turnId, leaseId,
+      expiresAt: renewed.rows[0].expires_at,
+      leaseSeconds: GROUP_AUDIO_TURN_LEASE_SECONDS,
+      maximumTurnSeconds: GROUP_AUDIO_TURN_MAX_SECONDS
     };
   } catch (error) {
     await rollbackQuietly(client);
