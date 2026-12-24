@@ -1,6 +1,6 @@
 # Database design
 
-The PostgreSQL schema is created by eleven ordered migrations:
+The PostgreSQL schema is created by twelve ordered migrations:
 
 1. `migrations/001_initial_schema.sql`: users, groups, memberships, invitations and audit log.
 2. `migrations/002_user_sessions.sql`: persistent login sessions.
@@ -12,7 +12,7 @@ The PostgreSQL schema is created by eleven ordered migrations:
 8. `migrations/008_durable_audio_revocation_outbox.sql`: durable revocation jobs that survive group and membership deletion.
 9. `migrations/009_per_turn_livekit_rooms.sql`: durable per-turn room identities, exact room names on leases/outbox jobs, legacy room-name backfill, and permanent room-name tombstones.
 10. `migrations/010_close_turn_on_floor_delete.sql`: terminalizes linked turns on every floor deletion, including membership/group cascades, after the revocation outbox has captured the old room identity.
-11. `migrations/011_idempotent_group_audio_turn_requests.sql`: persists account- and group-bound request keys so a retry returns the original turn instead of creating another.
+11. `migrations/011_idempotent_group_audio_turn_requests.sql`: persists account- and group-bound request keys so a retry returns the original turn instead of creating another.\n12. `migrations/012_per_turn_participant_registry.sql`: stores opaque per-turn identities for speakers and listeners and expands the revocation outbox to one independently claimable job per participant.
 
 ## Scope
 
@@ -89,3 +89,12 @@ The PostgreSQL integration coverage includes:
 These are CI integration tests against temporary infrastructure. They do not prove production deployment readiness, provider networking, backup/restore, or operational monitoring.
 
 No production PostgreSQL instance is provisioned by this repository or by the CI workflow. Group creation and other database-backed HTTP operations cannot be used in a public deployment until a PostgreSQL database is configured and migrations are applied.
+
+
+## Per-turn participant identities and revocation
+
+Migration 012 adds `group_audio_turn_participants`. Each active turn participant has a backend-generated opaque `participant_identity`, a permanent turn/room/lease binding, a role (`speaker` or `listener`), and a database mapping to the authenticated Eitaa membership. The Eitaa account identifier is used only by the backend/database; it is never used as the LiveKit identity. The speaker row is inserted in the same transaction that creates the turn and floor. Listener registration rechecks the active group, active membership, exact active turn and unexpired floor, and is idempotent for the same member in the same turn.
+
+The revocation outbox now has a distinct `revocation_id` primary key and permits multiple participant jobs for one floor lease. The unique pair `(lease_id, participant_identity)` prevents duplicate jobs for the same participant while allowing every listener and speaker to be revoked independently. Turn closure changes all active participant rows to `revoking`, which durably enqueues each one. Membership status loss and membership deletion also enqueue that member's participant job. Successful worker confirmation marks the matching participant row `revoked`; the outbox itself remains independent of group/member foreign keys and survives their deletion.
+
+The worker now claims/completes/retries by `revocation_id`, not by floor lease ID, and uses that job ID as its idempotency key. A floor lease can therefore produce multiple independently retried remote revocations without one participant's completion hiding another participant's pending work. This is still database groundwork: no HTTP join route, LiveKit token issuance, or running worker service exists. Audio remains disabled until real-server token isolation and Eitaa WebView tests pass.
