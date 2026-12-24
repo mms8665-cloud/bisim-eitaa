@@ -124,6 +124,13 @@ export async function offerNextGroupAudioQueueRequest(pool, input) {
        WHERE group_id = $1 AND status = 'offered' AND offer_expires_at <= NOW()`,
       [groupId]
     );
+    // Expired leases must be removed through the database trigger so their
+    // exact LiveKit participants enter the durable revocation outbox. The
+    // queue remains blocked until that revocation is confirmed complete.
+    await client.query(
+      "DELETE FROM group_audio_floors WHERE group_id = $1 AND expires_at <= NOW()",
+      [groupId]
+    );
     await assertQueueCanAdvance(client, groupId);
 
     const activeOffer = await client.query(
