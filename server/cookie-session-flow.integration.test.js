@@ -116,7 +116,7 @@ test("cookie login, credentialed CORS, authenticated request and logout compose 
   const cors = evaluateCredentialedCorsRequest(postRequest, corsOptions);
   assert.equal(cors.allowed, true);
   const authenticated = await authenticate(postRequest);
-  assert.equal(authenticated.authenticated, true);
+  assert.equal(authenticated.ok, true);
   assert.deepEqual(authenticated.user, {
     id: "eitaa-user-123",
     firstName: "Test User",
@@ -130,7 +130,7 @@ test("cookie login, credentialed CORS, authenticated request and logout compose 
   assert.equal(revoked, true);
 
   const afterLogout = await authenticate(request({ cookie }));
-  assert.equal(afterLogout.authenticated, false);
+  assert.equal(afterLogout.ok, false);
   assert.equal(afterLogout.status, 401);
 
   const clearCookie = buildSessionCookieLogoutHeader();
@@ -159,7 +159,7 @@ test("cookie authentication rejects an untrusted origin before looking up the se
     headers: { origin: "https://evil.example", cookie },
     rawHeaders: ["Origin", "https://evil.example", "Cookie", cookie]
   });
-  assert.equal(result.authenticated, false);
+  assert.equal(result.ok, false);
   assert.equal(result.status, 403);
   assert.equal(queryCount, 0);
 });
@@ -178,7 +178,7 @@ test("cookie authentication rejects state-changing requests without CSRF", async
   });
   const cookie = `__Host-bisim_session=${SESSION_TOKEN}`;
   const result = await authenticate(request({ method: "POST", cookie }));
-  assert.equal(result.authenticated, false);
+  assert.equal(result.ok, false);
   assert.equal(result.status, 403);
   assert.equal(queryCount, 0);
 });
