@@ -74,7 +74,7 @@ export async function completeAudioRevocationJob(pool, { revocationId, claimToke
      SELECT revocation_id FROM completed`,
     [revocationId, claimToken]
   );
-  return result.rowCount === 1;;
+  return result.rowCount === 1;
 }
 
 export async function retryAudioRevocationJob(pool, { revocationId, claimToken, errorCode }) {
@@ -120,7 +120,7 @@ export async function processAudioRevocationBatch(pool, revokeParticipant, optio
       else summary.staleClaims += 1;
     } catch (error) {
       const retried = await retryAudioRevocationJob(pool, {
-        leaseId: job.lease_id,
+        revocationId: job.revocation_id,
         claimToken: job.claim_token,
         errorCode: safeErrorCode(error)
       });
