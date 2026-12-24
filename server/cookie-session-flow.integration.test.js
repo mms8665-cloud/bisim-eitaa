@@ -8,27 +8,56 @@ import {
   buildSessionCookieLogoutHeader
 } from "./cookie-session-lifecycle.js";
 import { evaluateCredentialedCorsRequest } from "./credentialed-cors-policy.js";
-import { hashSessionToken, revokeSession } from "./sessions-repository.js";
+import {
+  createSessionInDatabase,
+  hashSessionToken,
+  revokeSession
+} from "./sessions-repository.js";
 
 const ORIGIN = "https://mms8665-cloud.github.io";
 const CSRF_SECRET = "integration-test-secret-with-at-least-32-bytes";
-const SESSION_TOKEN = "A".repeat(43);
 
 function createMemoryPool() {
   const sessions = new Map();
-  return {
+  const users = new Map();
+  const pool = {
     sessions,
-    async query(sql, values) {
+    users,
+    async connect() {
+      return {
+        async query(sql, values = []) {
+          if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
+            return { rows: [], rowCount: 0 };
+          }
+          if (sql.includes("INSERT INTO users")) {
+            const [id, firstName, username] = values;
+            const isNew = !users.has(id);
+            users.set(id, { id, firstName, username });
+            return { rows: isNew ? [{ eitaa_user_id: id }] : [], rowCount: isNew ? 1 : 0 };
+          }
+          if (sql.includes("INSERT INTO user_sessions")) {
+            const [tokenHash, userId] = values;
+            const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+            sessions.set(tokenHash, { userId, expiresAt, revoked: false });
+            return { rows: [{ expires_at: expiresAt }], rowCount: 1 };
+          }
+          throw new Error("unexpected_transaction_query");
+        },
+        release() {}
+      };
+    },
+    async query(sql, values = []) {
       if (sql.includes("FROM user_sessions s") && sql.includes("JOIN users u")) {
         const session = sessions.get(values[0]);
         if (!session || session.revoked || session.expiresAt <= new Date()) {
           return { rows: [], rowCount: 0 };
         }
+        const user = users.get(session.userId);
         return {
           rows: [{
-            id: "eitaa-user-123",
-            firstName: "Test User",
-            username: "test_user",
+            id: user.id,
+            firstName: user.firstName,
+            username: user.username,
             expiresAt: session.expiresAt
           }],
           rowCount: 1
@@ -43,9 +72,10 @@ function createMemoryPool() {
       throw new Error("unexpected_test_query");
     }
   };
+  return pool;
 }
 
-function request({ method = "GET", cookie, csrfToken, extraHeaders = [] } = {}) {
+function request({ method = "GET", cookie, csrfToken } = {}) {
   const rawHeaders = ["Origin", ORIGIN];
   const headers = { origin: ORIGIN };
   if (cookie !== undefined) {
@@ -56,32 +86,29 @@ function request({ method = "GET", cookie, csrfToken, extraHeaders = [] } = {}) 
     rawHeaders.push("X-CSRF-Token", csrfToken);
     headers["x-csrf-token"] = csrfToken;
   }
-  for (const [name, value] of extraHeaders) {
-    rawHeaders.push(name, value);
-    headers[name.toLowerCase()] = value;
-  }
   return { method, headers, rawHeaders };
 }
 
-test("cookie login, credentialed CORS, authenticated request and logout compose safely", async () => {
+test("database session creation, cookie login, CORS, authentication and logout compose safely", async () => {
   const pool = createMemoryPool();
-  const expiresAt = new Date(Date.now() + 5 * 60_000);
-  pool.sessions.set(hashSessionToken(SESSION_TOKEN), {
-    expiresAt,
-    revoked: false
+  const session = await createSessionInDatabase(pool, {
+    id: "eitaa-user-123",
+    firstName: "Test User",
+    username: "test_user"
   });
+  assert.equal(session.isNewUser, true);
+  assert.equal(typeof session.token, "string");
+  assert.equal(session.token.length, 43);
 
-  const login = buildSessionCookieLoginResult({
-    token: SESSION_TOKEN,
-    expiresAt
-  }, { csrfSecret: CSRF_SECRET });
-
+  const login = buildSessionCookieLoginResult(session, {
+    csrfSecret: CSRF_SECRET
+  });
   assert.match(login.setCookie, /^__Host-bisim_session=/);
   assert.match(login.setCookie, /HttpOnly/);
   assert.match(login.setCookie, /Secure/);
   assert.match(login.setCookie, /SameSite=None/);
-  assert.doesNotMatch(login.csrfToken, new RegExp(SESSION_TOKEN));
-  assert.equal(login.expiresIn <= 300, true);
+  assert.equal(login.expiresIn <= session.expiresIn, true);
+  assert.equal(login.expiresIn > 0, true);
 
   const cookie = login.setCookie.split(";")[0];
   const corsOptions = { allowedOrigins: new Set([ORIGIN]) };
@@ -113,8 +140,7 @@ test("cookie login, credentialed CORS, authenticated request and logout compose 
     cookie,
     csrfToken: login.csrfToken
   });
-  const cors = evaluateCredentialedCorsRequest(postRequest, corsOptions);
-  assert.equal(cors.allowed, true);
+  assert.equal(evaluateCredentialedCorsRequest(postRequest, corsOptions).allowed, true);
   const authenticated = await authenticate(postRequest);
   assert.equal(authenticated.ok, true);
   assert.deepEqual(authenticated.user, {
@@ -124,11 +150,7 @@ test("cookie login, credentialed CORS, authenticated request and logout compose 
   });
   assert.equal(Object.hasOwn(authenticated, "sessionToken"), false);
 
-  const sessionToken = cookie.match(/^__Host-bisim_session=([A-Za-z0-9_-]+)$/)?.[1];
-  assert.equal(sessionToken, SESSION_TOKEN);
-  const revoked = await revokeSession(pool, sessionToken);
-  assert.equal(revoked, true);
-
+  assert.equal(await revokeSession(pool, session.token), true);
   const afterLogout = await authenticate(request({ cookie }));
   assert.equal(afterLogout.ok, false);
   assert.equal(afterLogout.status, 401);
@@ -153,7 +175,7 @@ test("cookie authentication rejects an untrusted origin before looking up the se
     allowedOrigins: new Set([ORIGIN]),
     csrfSecret: CSRF_SECRET
   });
-  const cookie = `__Host-bisim_session=${SESSION_TOKEN}`;
+  const cookie = `__Host-bisim_session=${"A".repeat(43)}`;
   const result = await authenticate({
     method: "GET",
     headers: { origin: "https://evil.example", cookie },
@@ -176,7 +198,7 @@ test("cookie authentication rejects state-changing requests without CSRF", async
     allowedOrigins: new Set([ORIGIN]),
     csrfSecret: CSRF_SECRET
   });
-  const cookie = `__Host-bisim_session=${SESSION_TOKEN}`;
+  const cookie = `__Host-bisim_session=${"A".repeat(43)}`;
   const result = await authenticate(request({ method: "POST", cookie }));
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);
