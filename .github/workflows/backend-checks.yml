@@ -66,5 +66,10 @@ jobs:
         run: npm run check
       - name: Run backend and PostgreSQL integration tests
         run: npm test
+      - name: Validate Docker Compose configuration
+        run: |
+          cp server/.env.example server/.env
+          trap 'rm -f server/.env' EXIT
+          docker compose config --quiet
       - name: Build production API container
         run: docker build --tag bisim-eitaa-api:test ..
