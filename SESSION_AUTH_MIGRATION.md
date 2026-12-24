@@ -142,3 +142,17 @@ This remains preparation code only: `server.js` does not call these helpers, log
 Tests cover credentialed headers, valid preflight, wildcard/untrusted/missing/duplicate Origin, disallowed methods/headers, and malformed preflight. The module and tests are included in `npm run check` and `npm run test:security`.
 
 This policy is not wired into `server.js`; current CORS behavior remains unchanged. It is not proof of production CORS readiness: the final API/frontend origins are unknown, and the complete server preflight/response integration still needs route-level tests plus real Eitaa WebView verification.
+
+## Cookie session flow integration test
+
+`server/cookie-session-flow.integration.test.js` composes the existing isolated helpers in one end-to-end-style test using an in-memory database adapter:
+
+- Builds the login cookie and session-bound CSRF value from a database expiry.
+- Validates a credentialed CORS preflight for the POST request.
+- Runs the cookie authenticator against the session repository query contract.
+- Confirms the authenticated user is returned without exposing the raw session token.
+- Revokes the session through the existing repository method and confirms the same cookie can no longer authenticate.
+- Verifies the logout cookie has matching secure clearing attributes.
+- Separately confirms untrusted Origin and missing CSRF are rejected before database access.
+
+The integration test is included in `npm run check` and `npm run test:security`. It validates composition of the helper modules, not the live HTTP server: `server.js` remains unchanged, Bearer login/logout remain active, and no cookie or credentialed CORS policy is enabled in production. Real PostgreSQL, actual HTTP response/header behavior, final deployment origins, and Eitaa Android WebView third-party-cookie compatibility remain outstanding gates.
