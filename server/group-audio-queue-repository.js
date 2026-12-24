@@ -179,6 +179,54 @@ export async function offerNextGroupAudioQueueRequest(pool, input) {
   }
 }
 
+/** Returns only the authenticated member's own queue state and FIFO position. */
+export async function getGroupAudioQueueRequestStatus(pool, input) {
+  validatePool(pool);
+  const groupId = uuid(input?.groupId, "invalid_group_id");
+  const actorId = userId(input?.authenticatedUser);
+  const result = await pool.query(
+    `SELECT q.request_id, q.status, q.offer_expires_at, q.created_at,
+            CASE
+              WHEN q.status = 'queued' THEN (
+                SELECT COUNT(*)::integer + 1
+                FROM group_audio_queue_requests ahead
+                WHERE ahead.group_id = q.group_id
+                  AND ahead.status IN ('queued', 'offered', 'accepted', 'consumed')
+                  AND ahead.queue_position < q.queue_position
+              )
+              ELSE NULL
+            END AS position
+     FROM group_audio_queue_requests q
+     JOIN groups g ON g.id = q.group_id
+     JOIN group_memberships m
+       ON m.group_id = q.group_id AND m.eitaa_user_id = q.requester_eitaa_user_id
+     WHERE q.group_id = $1 AND q.requester_eitaa_user_id = $2
+       AND g.status = 'active' AND m.status = 'active'
+     ORDER BY q.queue_position DESC
+     LIMIT 1`,
+    [groupId, actorId]
+  );
+  if (!result.rows[0]) {
+    const membership = await pool.query(
+      `SELECT g.status AS group_status, m.status AS member_status
+       FROM groups g
+       LEFT JOIN group_memberships m
+         ON m.group_id = g.id AND m.eitaa_user_id = $2
+       WHERE g.id = $1`,
+      [groupId, actorId]
+    );
+    if (!membership.rows[0]) throw new GroupAudioQueueError("group_not_found");
+    if (membership.rows[0].group_status !== "active") {
+      throw new GroupAudioQueueError("group_not_active");
+    }
+    if (membership.rows[0].member_status !== "active") {
+      throw new GroupAudioQueueError("actor_not_active_member");
+    }
+    return null;
+  }
+  return result.rows[0];
+}
+
 /** Allows a member to withdraw only their own request before acceptance. */
 export async function cancelGroupAudioQueueRequest(pool, input) {
   validatePool(pool);
