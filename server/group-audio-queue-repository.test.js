@@ -54,14 +54,14 @@ test("enqueue is authenticated, FIFO-backed and returns an existing active reque
 test("offer waits until no open turn or pending revocation and offers FIFO head for two seconds", async () => {
   const pool = poolFor((sql, values) => {
     if (sql.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP, status: "active" }] };
+    if (sql.startsWith("UPDATE group_audio_queue_requests") && sql.includes("offer_expires_at = NOW()")) {
+      return { rows: [{ request_id: REQUEST, status: "offered", queue_position: "1" }] };
+    }
     if (sql.startsWith("UPDATE group_audio_queue_requests")) return { rows: [] };
     if (sql.startsWith("SELECT 1 FROM group_audio_turns")) return { rows: [] };
     if (sql.startsWith("SELECT 1 FROM group_audio_revocation_outbox")) return { rows: [] };
     if (sql.startsWith("SELECT request_id, requester_eitaa_user_id")) return { rows: [] };
     if (sql.startsWith("SELECT request_id FROM group_audio_queue_requests")) return { rows: [{ request_id: REQUEST }] };
-    if (sql.startsWith("UPDATE group_audio_queue_requests") && sql.includes("offer_expires_at =")) {
-      return { rows: [{ request_id: REQUEST, status: "offered", queue_position: "1" }] };
-    }
     return { rows: [], rowCount: 0 };
   });
   const result = await offerNextGroupAudioQueueRequest(pool, { groupId: GROUP });
