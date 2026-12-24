@@ -4,7 +4,8 @@ import crypto from "node:crypto";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
 import {
-  createGroupAudioTurn, activateGroupAudioTurn, endGroupAudioTurn, GroupAudioTurnError
+  createGroupAudioTurn, activateGroupAudioTurn, endGroupAudioTurn,
+  registerGroupAudioTurnListener, GroupAudioTurnError
 } from "./group-audio-turn-repository.js";
 
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -69,6 +70,14 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
     assert.equal(activated.room_name, created.roomName);
     assert.equal(activated.participant_identity, created.participantIdentity);
 
+    const listener = await registerGroupAudioTurnListener(pool, {
+      groupId, turnId: created.turnId, authenticatedUser: { id: ownerId }
+    });
+    assert.equal(listener.role, "listener");
+    assert.equal(listener.state, "active");
+    assert.match(listener.participant_identity, /^bisim-[0-9a-f-]{36}$/i);
+    assert.notEqual(listener.participant_identity, ownerId);
+
     const replay = await createGroupAudioTurn(pool, {
       groupId, idempotencyKey: winningRequestKey, authenticatedUser: { id: holderId }
     });
@@ -92,20 +101,31 @@ test("PostgreSQL turn repository serializes speakers and preserves revocation be
       "SELECT state, livekit_room_name, participant_identity, turn_id FROM group_audio_revocation_outbox WHERE lease_id = $1",
       [created.leaseId]
     );
-    assert.equal(revokeRow.rowCount, 1);
-    assert.equal(revokeRow.rows[0].state, "pending");
-    assert.equal(revokeRow.rows[0].livekit_room_name, created.roomName);
-    assert.equal(revokeRow.rows[0].participant_identity, created.participantIdentity);
-    assert.equal(revokeRow.rows[0].turn_id, created.turnId);
+    assert.equal(revokeRow.rowCount, 2, "ending a turn must enqueue speaker and listener revocations");
+    assert.ok(revokeRow.rows.every(row => row.state === "pending"));
+    assert.ok(revokeRow.rows.every(row => row.livekit_room_name === created.roomName));
+    assert.ok(revokeRow.rows.every(row => row.turn_id === created.turnId));
+    assert.deepEqual(new Set(revokeRow.rows.map(row => row.participant_identity)),
+      new Set([created.participantIdentity, listener.participant_identity]));
 
     await assert.rejects(createGroupAudioTurn(pool, {
       groupId, idempotencyKey: crypto.randomUUID(), authenticatedUser: { id: holderId }
     }), error => error instanceof GroupAudioTurnError && error.code === "floor_revocation_pending");
 
-    await pool.query(
-      "UPDATE group_audio_revocation_outbox SET state = 'completed', completed_at = NOW(), updated_at = NOW() WHERE lease_id = $1",
-      [created.leaseId]
+    const { claimAudioRevocationJobs, completeAudioRevocationJob } = await import("./group-audio-revocation-worker.js");
+    const jobs = await claimAudioRevocationJobs(pool, { batchSize: 10 });
+    const turnJobs = jobs.filter(job => job.lease_id === created.leaseId);
+    assert.equal(turnJobs.length, 2);
+    for (const job of turnJobs) {
+      assert.equal(await completeAudioRevocationJob(pool, {
+        revocationId: job.revocation_id, claimToken: job.claim_token
+      }), true);
+    }
+    const participants = await pool.query(
+      "SELECT state FROM group_audio_turn_participants WHERE turn_id = $1", [created.turnId]
     );
+    assert.equal(participants.rowCount, 2);
+    assert.ok(participants.rows.every(row => row.state === "revoked"));
     const next = await createGroupAudioTurn(pool, { groupId, idempotencyKey: crypto.randomUUID(), authenticatedUser: { id: holderId } });
     assert.notEqual(next.roomName, created.roomName, "a later turn must never reuse the previous room name");
     assert.notEqual(next.turnId, created.turnId);
