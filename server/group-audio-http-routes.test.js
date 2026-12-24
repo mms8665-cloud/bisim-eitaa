@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleGroupAudioHttpRequest } from "./group-audio-http-routes.js";
+
+const groupId = "11111111-1111-4111-8111-111111111111";
+const turnId = "22222222-2222-4222-8222-222222222222";
+const leaseId = "33333333-3333-4333-8333-333333333333";
+const idempotencyKey = "44444444-4444-4444-8444-444444444444";
+const user = { id: "verified-account" };
+
+function harness({ method = "POST", pathname, body = {}, userValue = user, service = {} } = {}) {
+  const request = { method };
+  const response = {};
+  const calls = [];
+  const sendJson = (_response, status, payload) => calls.push({ status, payload });
+  const readJson = async () => body;
+  const authenticate = async () => userValue;
+  return {
+    request, response, calls,
+    run: () => handleGroupAudioHttpRequest({
+      request, response, pathname, audioService: service, authenticate, readJson, sendJson
+    })
+  };
+}
+
+test("start route uses only authenticated session identity and returns speaker turn", async () => {
+  let received;
+  const h = harness({
+    pathname: `/api/v1/groups/${groupId}/audio/turns`,
+    body: { idempotencyKey },
+    service: { start: async input => { received = input; return { role: "speaker", token: "jwt" }; } }
+  });
+  assert.equal(await h.run(), true);
+  assert.deepEqual(received, { groupId, idempotencyKey, authenticatedUser: user });
+  assert.equal(h.calls[0].status, 201);
+  assert.equal(h.calls[0].payload.turn.role, "speaker");
+});
+
+test("listener route does not accept a client role or identity", async () => {
+  let received;
+  const h = harness({
+    pathname: `/api/v1/groups/${groupId}/audio/turns/${turnId}/listen`,
+    service: { listen: async input => { received = input; return { role: "listener" }; } }
+  });
+  assert.equal(await h.run(), true);
+  assert.deepEqual(received, { groupId, turnId, authenticatedUser: user });
+  assert.equal(h.calls[0].payload.participant.role, "listener");
+});
+
+test("renew and end bind the session account to the supplied lease", async () => {
+  for (const action of ["renew", "end"]) {
+    let received;
+    const h = harness({
+      pathname: `/api/v1/groups/${groupId}/audio/turns/${turnId}/${action}`,
+      body: { leaseId },
+      service: { [action]: async input => { received = input; return { ended: action === "end" }; } }
+    });
+    assert.equal(await h.run(), true);
+    assert.deepEqual(received, { groupId, turnId, leaseId, authenticatedUser: user });
+  }
+});
+
+test("rejects extra client-supplied identity, role, or room fields", async () => {
+  const h = harness({
+    pathname: `/api/v1/groups/${groupId}/audio/turns`,
+    body: { idempotencyKey, role: "speaker", participantIdentity: "forged", roomName: "forged" },
+    service: { start: async () => { throw new Error("must not be called"); } }
+  });
+  await h.run();
+  assert.equal(h.calls[0].status, 400);
+});
+
+test("rejects invalid group and turn identifiers before calling service", async () => {
+  for (const pathname of [
+    "/api/v1/groups/not-a-uuid/audio/turns",
+    `/api/v1/groups/${groupId}/audio/turns/not-a-uuid/listen`
+  ]) {
+    const h = harness({ pathname, service: { listen: async () => { throw new Error("must not be called"); } } });
+    await h.run();
+    assert.equal(h.calls[0].status, 400);
+  }
+});
+
+test("requires a verified session and keeps audio unavailable when not enabled", async () => {
+  const unauthenticated = harness({
+    pathname: `/api/v1/groups/${groupId}/audio/turns`,
+    userValue: null
+  });
+  await unauthenticated.run();
+  assert.equal(unauthenticated.calls[0].status, 401);
+
+  const disabled = harness({
+    pathname: `/api/v1/groups/${groupId}/audio/turns`,
+    service: null
+  });
+  await disabled.run();
+  assert.equal(disabled.calls[0].status, 503);
+  assert.equal(disabled.calls[0].payload.error, "realtime_audio_not_enabled");
+});
+
+test("unmatched path is left for the main router and unsupported method is rejected", async () => {
+  const unmatched = harness({ pathname: "/api/v1/groups" });
+  assert.equal(await unmatched.run(), false);
+
+  const wrongMethod = harness({
+    method: "GET",
+    pathname: `/api/v1/groups/${groupId}/audio/turns`,
+    service: {}
+  });
+  await wrongMethod.run();
+  assert.equal(wrongMethod.calls[0].status, 405);
+});
