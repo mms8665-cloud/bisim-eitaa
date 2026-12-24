@@ -225,7 +225,7 @@ The schema, worker room targeting, and database-only per-turn repository have be
 
 1. ~~Add an idempotency contract for turn creation.~~ Implemented in migration 011 and `group-audio-turn-repository.js`; the request key is mandatory, account/group-bound, transactionally stored, and replay returns the original turn. Unit and PostgreSQL integration tests cover replay and key misuse.
 2. ~~Add a LiveKit room-provisioning adapter.~~ Implemented as `server/livekit-turn-room-provisioner.js` using the pinned SDK, exact backend-generated room names, the 20-member cap, bounded timeouts, and exact read-back after ambiguous creation. Live-server behavior and crash recovery remain unverified.
-3. Define safe recovery for a turn left in `creating` when room creation succeeds remotely but the API process crashes before database activation. Recovery must never issue a token for an unverified or terminal turn.
+3. ~~Define safe recovery for a turn left in `creating` after remote room creation.~~ The injectable `provisionAndActivateGroupAudioTurn` service retries the same idempotency key, reuses only the exact persisted turn/room binding, and lets the provisioner read back an already-created room before activation. It refuses expired/terminal turns and never issues tokens. This is unit-tested orchestration only; it is not wired to HTTP routes or production runtime.
 4. Add authenticated HTTP routes for starting, joining/listening to, renewing, and ending turns. Recheck session, active group, and membership on every operation. Clients must not submit room names, participant identities, or LiveKit grants.
 5. Mint short-lived room-scoped LiveKit tokens on the backend only. Listener tokens must be explicitly subscriber-only; a speaker must receive publish permission only through the trusted floor-grant flow. Never expose the API secret.
 6. Wire the durable revocation runner into a separately supervised service with startup validation, finite timeouts, health reporting, graceful shutdown, and retry monitoring. Do not start it from the API process until its lifecycle and operational behavior are proven.
@@ -303,3 +303,17 @@ Migration 012 adds a participant row for the speaker in the same transaction tha
 The revocation outbox now supports multiple jobs per floor lease through a separate `revocation_id` primary key and a unique `(lease_id, participant_identity)` pair. Closing a turn revokes every active participant; membership status loss or deletion revokes that member's participant identity. The worker claims and completes each job independently by `revocation_id`; confirmed completion changes the registry row to `revoked`. The PostgreSQL integration test exercises speaker/listener registration, duplicate listener registration, turn-wide revocation and membership-removal revocation.
 
 This remains database groundwork only. Listener HTTP routes, token issuance, real LiveKit behavior and a supervised worker are not implemented or enabled.
+
+## Idempotent turn provisioning and crash recovery foundation
+
+`server/group-audio-turn-service.js` now coordinates the existing idempotent turn repository, the exact-room LiveKit provisioner, and the guarded activation repository:
+
+- A first request creates the permanent `creating` turn and its floor lease using the caller's UUID idempotency key.
+- If the API process stops after LiveKit creates the room but before PostgreSQL activation, a retry with the **same** key returns the original turn. The provisioner retries the exact room creation and, if the create response is ambiguous or the room already exists, reads back that exact room and verifies its turn metadata and room settings.
+- Only a confirmed exact room is passed to `activateGroupAudioTurn`. PostgreSQL then rechecks the active group, authenticated member, active speaker registry row, exact floor binding, and unexpired lease.
+- A mismatched room, ambiguous read-back, expired lease, terminal turn, or failed activation cannot produce an active turn. No token is issued by this service.
+- Replaying an already-active idempotency key returns the existing turn without provisioning or activating again; token issuance must remain a separate future operation with its own authorization checks.
+
+The floor lease currently lasts 12 seconds. The service requires at least one second of lease time remaining before starting remote provisioning; PostgreSQL activation is the final authoritative expiry check. If provisioning cannot be confirmed before expiry, the turn is not activated. An expired turn must be abandoned and a new request must use a fresh idempotency key after normal floor/outbox cleanup; never extend an expired lease or reuse its room name.
+
+Unit tests cover initial provisioning, same-key recovery of an already-created room, expired and terminal turn rejection, mismatched room rejection, ambiguous provisioning failure, and active idempotent replay. The service is an injectable module only: it is not wired to an HTTP route, does not mint LiveKit tokens, and does not start the revocation worker. It does not prove real LiveKit behavior; the exact self-hosted server reconnect/old-token isolation tests remain mandatory.
