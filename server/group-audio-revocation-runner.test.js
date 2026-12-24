@@ -85,6 +85,7 @@ test("worker drains a claimed batch before honoring shutdown", async () => {
           claimCount += 1;
           return claimCount === 1 ? {
             rows: [{
+              revocation_id: "revocation-1",
               lease_id: "lease-1",
               group_id: "group-1",
               livekit_room_name: "bisim-turn-123e4567-e89b-42d3-a456-426614174000",
@@ -119,6 +120,46 @@ test("worker drains a claimed batch before honoring shutdown", async () => {
   });
 });
 
+test("worker emits periodic aggregate progress without identifiers", async () => {
+  const signal = makeSignal();
+  const progress = [];
+  let clockCalls = 0;
+  const result = await runAudioRevocationWorker({
+    pool: emptyPool(),
+    revokeParticipant: async () => ({ confirmed: true }),
+    signal,
+    progressIntervalMs: 1_000,
+    now: () => (++clockCalls === 1 ? 0 : 1_000),
+    onProgress: snapshot => {
+      progress.push(snapshot);
+      signal.abort();
+    },
+    wait: async () => assert.fail("progress should be emitted before waiting")
+  });
+
+  assert.deepEqual(progress, [{
+    batches: 1, claimed: 0, completed: 0, retried: 0, errors: 0,
+    lastBatch: { claimed: 0, completed: 0, retried: 0, staleClaims: 0 }
+  }]);
+  assert.equal(result.stopped, true);
+});
+
+test("worker isolates failures in progress observers", async () => {
+  const signal = makeSignal();
+  const result = await runAudioRevocationWorker({
+    pool: emptyPool(),
+    revokeParticipant: async () => ({ confirmed: true }),
+    signal,
+    progressIntervalMs: 1_000,
+    now: (() => { let calls = 0; return () => (++calls === 1 ? 0 : 1_000); })(),
+    onProgress: () => { throw new Error("monitor unavailable"); },
+    wait: async () => signal.abort()
+  });
+
+  assert.equal(result.stopped, true);
+  assert.equal(result.errors, 0);
+});
+
 test("worker validates required dependencies and bounded polling interval", async () => {
   const signal = makeSignal();
   const base = {
@@ -129,6 +170,10 @@ test("worker validates required dependencies and bounded polling interval", asyn
   await assert.rejects(
     runAudioRevocationWorker({ ...base, pollIntervalMs: 100 }),
     /invalid_poll_interval/
+  );
+  await assert.rejects(
+    runAudioRevocationWorker({ ...base, progressIntervalMs: 500 }),
+    /invalid_progress_interval/
   );
   await assert.rejects(
     runAudioRevocationWorker({ ...base, revokeParticipant: null }),
