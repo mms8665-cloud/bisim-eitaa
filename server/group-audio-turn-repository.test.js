@@ -7,7 +7,7 @@ const TURN_ID = "223e4567-e89b-42d3-a456-426614174000";
 const LEASE_ID = "323e4567-e89b-42d3-a456-426614174000";
 const REQUEST_KEY = "423e4567-e89b-42d3-a456-426614174000";
 
-function makePool({ pending = false, floor = true, turnState = "creating" } = {}) {
+function makePool({ pending = false, floor = true, turnState = "creating", priorRows = [] } = {}) {
   const calls = [];
   const client = {
     async query(sql, values = []) {
@@ -15,7 +15,7 @@ function makePool({ pending = false, floor = true, turnState = "creating" } = {}
       calls.push({ sql: normalized, values });
       if (normalized.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP_ID, status: "active" }] };
       if (normalized.startsWith("SELECT status FROM group_memberships")) return { rows: [{ status: "active" }] };
-      if (normalized.startsWith("SELECT request.group_id")) return { rows: [] };
+      if (normalized.startsWith("SELECT request.group_id")) return { rows: priorRows };
       if (normalized.startsWith("SELECT 1 FROM group_audio_revocation_outbox")) return { rows: pending ? [{ "?column?": 1 }] : [] };
       if (normalized.startsWith("INSERT INTO group_audio_floors")) return { rows: [{ expires_at: "2026-12-23T00:00:12Z" }] };
       if (normalized.startsWith("UPDATE group_audio_turns AS turn")) return { rows: floor ? [{ turn_id: TURN_ID, room_name: "bisim-turn-test", participant_identity: "bisim-test" }] : [] };
@@ -48,6 +48,41 @@ test("turn creation atomically stores a unique room and opaque participant ident
   assert.ok(pool.calls.findIndex(x => x.sql.startsWith("INSERT INTO group_audio_turns")) <
     pool.calls.findIndex(x => x.sql.startsWith("INSERT INTO group_audio_floors")));
   assert.equal(pool.calls.at(-1).sql, "COMMIT");
+});
+
+test("retry with the same key returns the original turn without inserting another", async () => {
+  const prior = {
+    group_id: GROUP_ID, requester_eitaa_user_id: "speaker",
+    turn_id: TURN_ID, lease_id: LEASE_ID, room_name: "bisim-turn-original",
+    participant_identity: "bisim-original", state: "active",
+    expires_at: "2026-12-24T00:00:12Z"
+  };
+  const pool = makePool({ priorRows: [prior] });
+  const result = await createGroupAudioTurn(pool, {
+    groupId: GROUP_ID, idempotencyKey: REQUEST_KEY,
+    authenticatedUser: { id: "speaker" }
+  });
+  assert.equal(result.replayed, true);
+  assert.equal(result.turnId, TURN_ID);
+  assert.equal(result.leaseId, LEASE_ID);
+  assert.equal(result.roomName, "bisim-turn-original");
+  assert.equal(result.state, "active");
+  assert.ok(!pool.calls.some(x => x.sql.startsWith("INSERT INTO group_audio_turns")));
+  assert.ok(!pool.calls.some(x => x.sql.startsWith("INSERT INTO group_audio_floors")));
+  assert.equal(pool.calls.at(-1).sql, "COMMIT");
+});
+
+test("an idempotency key cannot be reused by another account or group", async () => {
+  const pool = makePool({ priorRows: [{
+    group_id: GROUP_ID, requester_eitaa_user_id: "someone-else",
+    turn_id: TURN_ID, lease_id: LEASE_ID, room_name: "bisim-turn-original",
+    participant_identity: "bisim-original", state: "active", expires_at: null
+  }] });
+  await assert.rejects(createGroupAudioTurn(pool, {
+    groupId: GROUP_ID, idempotencyKey: REQUEST_KEY,
+    authenticatedUser: { id: "speaker" }
+  }), error => error instanceof GroupAudioTurnError && error.code === "idempotency_key_conflict");
+  assert.ok(pool.calls.some(x => x.sql === "ROLLBACK"));
 });
 
 test("pending revocation blocks creation and rolls back", async () => {
