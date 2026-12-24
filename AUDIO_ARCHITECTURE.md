@@ -361,7 +361,7 @@ The handler and its route-contract tests are included in backend syntax checks. 
 A standalone entry point now exists at `server/run-audio-revocation-worker.js`. It is intended to run as a separate supervised process, not inside the API server:
 
 - Startup fails with a non-secret error code unless `DATABASE_URL`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are configured.
-- Optional bounded settings are `AUDIO_REVOCATION_POLL_MS` (250–60000, default 2000), `AUDIO_REVOCATION_BATCH_SIZE` (1–100, default 10), and `AUDIO_REVOCATION_VISIBILITY_SECONDS` (10–3600, default 60).
+- Optional bounded settings are `AUDIO_REVOCATION_POLL_MS` (250–60000, default 2000), `AUDIO_REVOCATION_BATCH_SIZE` (1–2, default 1), and `AUDIO_REVOCATION_VISIBILITY_SECONDS` (60–3600, default 90). The deliberately small batch keeps sequential LiveKit update/read-back requests comfortably inside the claim visibility window.
 - It uses the same database pool and the pinned LiveKit revocation adapter, reports only aggregate counts/error codes, and does not log room names, participant identities, tokens, or credentials.
 - SIGINT/SIGTERM stop new polling, allow the current bounded batch to settle, and then close the PostgreSQL pool.
 - Run from the server directory with `npm run audio-worker`, or override a container's command with `node run-audio-revocation-worker.js`. Keep it as a distinct service/container from `node server.js`, with automatic restart on failure and external log/alert monitoring.
