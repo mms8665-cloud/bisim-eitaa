@@ -23,9 +23,9 @@ WHERE status = 'accepted';
 ALTER TABLE group_audio_queue_requests
   DROP CONSTRAINT IF EXISTS group_audio_queue_requests_status_check;
 ALTER TABLE group_audio_queue_requests
-  DROP CONSTRAINT IF EXISTS group_audio_queue_requests_offer_window_check;
+  DROP CONSTRAINT IF EXISTS group_audio_queue_offer_window;
 ALTER TABLE group_audio_queue_requests
-  DROP CONSTRAINT IF EXISTS group_audio_queue_requests_acceptance_check;
+  DROP CONSTRAINT IF EXISTS group_audio_queue_acceptance;
 
 ALTER TABLE group_audio_queue_requests
   ADD CONSTRAINT group_audio_queue_requests_status_check
