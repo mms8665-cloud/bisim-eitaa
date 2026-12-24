@@ -86,7 +86,7 @@ test("malformed identifiers fail before database access", async () => {
   await assert.rejects(enqueueGroupAudioQueueRequest(pool, {
     groupId: "bad", authenticatedUser: USER
   }), error => error instanceof GroupAudioQueueError && error.code === "invalid_group_id");
-  await assert.rejects(acceptGroupAudioQueueOffer(pool, {
+  await assert.rejects(cancelGroupAudioQueueRequest(pool, {
     groupId: GROUP, requestId: "bad", authenticatedUser: USER
   }), error => error instanceof GroupAudioQueueError && error.code === "invalid_request_id");
   assert.equal(connected, false);
