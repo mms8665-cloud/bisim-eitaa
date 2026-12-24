@@ -35,6 +35,11 @@ test("turn creation atomically stores a unique room and opaque participant ident
   assert.equal(turn.state, "creating");
   assert.equal(turn.replayed, false);
   assert.ok(pool.calls.some(x => x.sql.startsWith("INSERT INTO group_audio_turn_requests")));
+  const speakerParticipant = pool.calls.find(x => x.sql.startsWith("INSERT INTO group_audio_turn_participants"));
+  assert.ok(speakerParticipant, "speaker identity must be registered in the same transaction");
+  assert.equal(speakerParticipant.values[1], turn.turnId);
+  assert.equal(speakerParticipant.values[5], "speaker");
+  assert.equal(speakerParticipant.values[6], turn.participantIdentity);
   assert.match(turn.roomName, /^bisim-turn-[0-9a-f-]{36}$/i);
   assert.match(turn.participantIdentity, /^bisim-[0-9a-f-]{36}$/i);
   assert.notEqual(turn.roomName, GROUP_ID);
