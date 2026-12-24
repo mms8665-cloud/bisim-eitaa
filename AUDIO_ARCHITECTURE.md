@@ -168,7 +168,7 @@ The repository now includes a database-backed worker module in `server/group-aud
 - Claims a bounded batch using `FOR UPDATE SKIP LOCKED`, so multiple worker processes do not intentionally take the same active job.
 - Assigns a fresh claim token and increments the attempt counter.
 - Reclaims a job left in `processing` after its bounded visibility timeout.
-- Calls an injected revocation adapter with the room UUID, opaque participant identity, and lease UUID as an idempotency key.
+- Calls an injected revocation adapter with the room UUID, opaque participant identity, and unique revocation-job UUID as an idempotency key.
 - Marks a job completed only when the adapter explicitly returns `{ confirmed: true }`.
 - Treats ambiguous results and exceptions as retryable, with bounded exponential backoff.
 - Uses the claim token for completion/retry updates so an old worker cannot overwrite a newer claim.
@@ -191,7 +191,7 @@ The self-hosted stale-token limitation suggests a stronger isolation candidate t
 - Bind every token for that turn to that exact room name. The backend must derive the room name and authorize every token; clients must never choose a room name or request arbitrary room grants.
 - All listeners and the single authorized speaker join the same turn room. When the turn ends, the application marks that turn closed and never issues another token for it. The next speaker receives a different room name.
 - Do not reuse room names, even after deleting a room. Do not forward tracks between turn rooms.
-- Store the exact turn-room name in the durable revocation job, independently of group/membership foreign keys. Migrations 009–010 and the per-turn repository now persist that exact room name and copy it to the outbox transactionally.
+- Store the exact turn-room name in the durable revocation job, independently of group/membership foreign keys. Migrations 009–012 and the per-turn repository now persist that exact room name, register each speaker/listener with a distinct opaque identity, and create one durable revocation job per participant.
 
 Why this may isolate stale tokens: LiveKit access tokens are scoped to a room name. A stale token may still reconnect to its original self-hosted room, and room auto-creation means deleting that room must not be treated as token revocation. However, it cannot enter a later turn's distinct room unless the backend incorrectly reuses names or issues an unauthorized token. The security property comes from permanent room-name separation, not from deleting the old room or trusting short TTLs.
 
@@ -223,8 +223,8 @@ References:
 
 The schema, worker room targeting, and database-only per-turn repository have been implemented. The remaining work is runtime integration and security proof:
 
-1. ~~Add an idempotency contract for turn creation.~~ Implemented in migration 011 and `group-audio-turn-repository.js`; the request key is mandatory, account/group-bound, transactionally stored, and replay returns the original turn. Unit and PostgreSQL integration tests cover replay and key misuse. It remains to verify the updated CI run.
-2. Add a LiveKit room-provisioning adapter using the pinned SDK. It must create only the exact backend-generated room name, enforce the current free-group participant cap, use bounded network timeouts, and fail closed on ambiguous results.
+1. ~~Add an idempotency contract for turn creation.~~ Implemented in migration 011 and `group-audio-turn-repository.js`; the request key is mandatory, account/group-bound, transactionally stored, and replay returns the original turn. Unit and PostgreSQL integration tests cover replay and key misuse.
+2. ~~Add a LiveKit room-provisioning adapter.~~ Implemented as `server/livekit-turn-room-provisioner.js` using the pinned SDK, exact backend-generated room names, the 20-member cap, bounded timeouts, and exact read-back after ambiguous creation. Live-server behavior and crash recovery remain unverified.
 3. Define safe recovery for a turn left in `creating` when room creation succeeds remotely but the API process crashes before database activation. Recovery must never issue a token for an unverified or terminal turn.
 4. Add authenticated HTTP routes for starting, joining/listening to, renewing, and ending turns. Recheck session, active group, and membership on every operation. Clients must not submit room names, participant identities, or LiveKit grants.
 5. Mint short-lived room-scoped LiveKit tokens on the backend only. Listener tokens must be explicitly subscriber-only; a speaker must receive publish permission only through the trusted floor-grant flow. Never expose the API secret.
@@ -260,7 +260,7 @@ This is deliberately not the complete turn lifecycle. The turn repository create
 
 Migration 010 makes floor deletion terminalize a linked turn, including membership and group cascades. The outbox BEFORE DELETE trigger remains responsible for preserving the exact old room and participant identity. A pending or retryable revocation continues to block the next claim; this conservative fence is retained because real old-token room-isolation behavior has not been proven.
 
-These functions are repository groundwork only and are not called by HTTP routes or production runtime. There is no idempotency-key contract yet for retrying a create request after an ambiguous client/network timeout. No LiveKit room provisioning, token issuance, audio endpoint, client microphone flow, or running worker was added. Unit tests cover repository transaction ordering and validation. The PostgreSQL integration test now exercises concurrent turn creation, activation against the exact floor, end-triggered outbox creation, revocation fencing before the next turn, and unique room names. CI must still prove all migrations and lifecycle/cascade behavior on the current commit.
+These functions are repository groundwork only and are not called by HTTP routes or production runtime. The create-turn repository requires a UUID idempotency key and returns the original turn on a same-account/same-group retry. No LiveKit room provisioning, token issuance, audio endpoint, client microphone flow, or running worker was added. Unit tests cover repository transaction ordering and validation. The PostgreSQL integration test now exercises concurrent turn creation, activation against the exact floor, end-triggered outbox creation, revocation fencing before the next turn, and unique room names. CI must still prove all migrations and lifecycle/cascade behavior on the current commit.
 
 ## LiveKit per-turn room provisioner foundation
 
@@ -294,3 +294,12 @@ If (and only if) the per-turn room strategy is adopted and its room-scoping test
 - If the per-turn isolation property has not been proven against the selected LiveKit version (including reconnect and refresh with old tokens), retain the current stricter fail-closed behavior: unresolved revocation blocks the next floor claim.
 
 This distinction must be reflected explicitly in the future repository implementation and tests. The current `claimGroupAudioFloor` query blocks on every non-completed outbox row and is therefore intentionally stricter than the candidate design. Do not relax that check until the old-room/new-room isolation tests are passing against a real LiveKit server and the database state transition is implemented transactionally.
+
+
+## Per-turn participant identity registry (migration 012)
+
+Migration 012 adds a participant row for the speaker in the same transaction that creates the turn and floor. `registerGroupAudioTurnListener` adds an authenticated active member to the exact active turn after rechecking group, membership, turn and unexpired floor. Each row has a fresh opaque `bisim-<UUID>` identity; raw Eitaa IDs remain only in the backend/database mapping and are not LiveKit identities. Re-registering the same member in the same turn returns the existing active identity instead of creating a second participant.
+
+The revocation outbox now supports multiple jobs per floor lease through a separate `revocation_id` primary key and a unique `(lease_id, participant_identity)` pair. Closing a turn revokes every active participant; membership status loss or deletion revokes that member's participant identity. The worker claims and completes each job independently by `revocation_id`; confirmed completion changes the registry row to `revoked`. The PostgreSQL integration test exercises speaker/listener registration, duplicate listener registration, turn-wide revocation and membership-removal revocation.
+
+This remains database groundwork only. Listener HTTP routes, token issuance, real LiveKit behavior and a supervised worker are not implemented or enabled.
