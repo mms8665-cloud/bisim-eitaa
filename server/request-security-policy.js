@@ -94,6 +94,7 @@ export function countRequestSecurityHeaders(rawHeaders) {
 
   let originHeaderCount = 0;
   let csrfHeaderCount = 0;
+  let cookieHeaderCount = 0;
   let methodOverrideHeaderCount = 0;
   const methodOverrideNames = new Set([
     "x-http-method-override",
@@ -105,8 +106,9 @@ export function countRequestSecurityHeaders(rawHeaders) {
     const name = rawHeaders[index].toLowerCase();
     if (name === "origin") originHeaderCount += 1;
     if (name === "x-csrf-token") csrfHeaderCount += 1;
+    if (name === "cookie") cookieHeaderCount += 1;
     if (methodOverrideNames.has(name)) methodOverrideHeaderCount += 1;
   }
 
-  return { originHeaderCount, csrfHeaderCount, methodOverrideHeaderCount };
+  return { originHeaderCount, csrfHeaderCount, cookieHeaderCount, methodOverrideHeaderCount };
 }
