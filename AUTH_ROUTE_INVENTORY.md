@@ -62,3 +62,29 @@ The active API still uses Bearer tokens. Cookie and CSRF helpers are preparation
 ## Prepared CORS policy helper (not mounted)
 
 `server/credentialed-cors-policy.js` now contains a pure policy adapter for future credentialed CORS responses. It validates one exact allowlisted HTTPS Origin, checks preflight method/header requests, and returns exact-origin credentialed response headers. It is not imported by `server.js`; no preflight behavior or CORS response behavior has changed in the running API. The final API origin and Eitaa WebView cookie compatibility remain unresolved, so this helper must not be treated as an enabled CORS configuration.
+
+
+## Frontend call-site audit (verified against app.js)
+
+The current frontend uses one shared `apiRequest(path, options)` helper for authenticated API calls, plus a separate direct `fetch()` for Eitaa login. The helper currently sends the in-memory Bearer token and sets `credentials: "omit"`; the direct login fetch also sets `credentials: "omit"` and reads `result.session.token`. No localStorage/sessionStorage token persistence was found in the audited client.
+
+The following state-changing call sites were found in `app.js` and must all receive the in-memory CSRF value after the cookie migration. This list is a client-side cross-check against the server route table above:
+
+| Frontend operation | Method | Route |
+|---|---|---|
+| Create group | POST | `/api/v1/groups` |
+| Accept invite | POST | `/api/v1/invites/accept` |
+| Member action (including role/status actions) | POST | `/api/v1/groups/:groupId/members/:memberId/action` |
+| Leave group | POST | `/api/v1/groups/:groupId/leave` |
+| Reissue invite to a removed member | POST | `/api/v1/groups/:groupId/invites` |
+| Create invite for an entered Eitaa account | POST | `/api/v1/groups/:groupId/invites` |
+| Create membership request | POST | `/api/v1/groups/:groupId/requests` |
+| Approve/reject membership request | POST | `/api/v1/groups/:groupId/requests/:requestId/decision` |
+| Logout | POST | `/api/v1/auth/logout` |
+| Delete account | POST | `/api/v1/me/delete` |
+
+The two invite-creation UI flows share one server route; they are separate call sites, not separate endpoints. Read-only calls in the client use GET and do not need a CSRF header, but they must use the cookie session and `credentials: "include"` after migration.
+
+The login call is not routed through `apiRequest()`. It is a direct POST to `/api/v1/auth/eitaa`; its migration must accept the Set-Cookie response and store only the returned CSRF value in memory. A change limited to `apiRequest()` would therefore leave login incomplete.
+
+This audit is documentation only. `app.js` and `server.js` were not changed; active Bearer authentication remains in place. The audit was performed against app.js blob `35077323acbc99332d4a58f6684d8444fcf0a54d` and server.js blob `d39f75ecefa6a04d7e5b7c6f37672fcaa243dbf1` on main.
