@@ -331,7 +331,7 @@ Unit tests cover initial provisioning, same-key recovery of an already-created r
 The generated JWT is bound to the permanent `bisim-turn-<UUID>` room and the opaque `bisim-<UUID>` participant identity:
 - Speaker tokens explicitly allow publishing only the microphone source; subscribing is allowed and data publishing, room administration, room creation, and room listing are denied.
 - Listener tokens explicitly deny track publishing and data publishing while allowing subscriptions.
-- Speaker token lifetime is bounded by both the current floor expiry and the original 25-second turn deadline. Listener token lifetime is bounded by the turn deadline. A one-second safety margin is subtracted before signing.
+- Both speaker and listener token lifetimes are bounded by the current 12-second floor expiry and the original 25-second turn deadline. A one-second safety margin is subtracted before signing; a renewed lease requires a fresh authorization/token request for a new initial connection.
 - The API key and secret are read only by the backend issuer and are never included in its return value.
 
 Unit tests inspect the signed JWT claims for both roles and cover invalid identities, expired windows, missing authorization, and signing failures. The PostgreSQL turn integration test exercises the actual authorization query against active speaker and listener rows.
