@@ -13,20 +13,20 @@ function hasExactKeys(value, keys) {
 function errorStatus(code) {
   if ([
     "invalid_group_id", "invalid_turn_id", "invalid_lease_id",
-    "invalid_idempotency_key", "invalid_request_body"
+    "invalid_idempotency_key", "invalid_queue_request_id", "invalid_request_body"
   ].includes(code)) return 400;
   if ([
     "actor_not_active_member", "audio_participant_not_authorized",
-    "invalid_authenticated_user"
+    "invalid_authenticated_user", "queue_offer_not_for_actor"
   ].includes(code)) return 403;
-  if (["group_not_found", "turn_not_found"].includes(code)) return 404;
+  if (["group_not_found", "turn_not_found", "queue_request_not_found"].includes(code)) return 404;
   if ([
     "group_not_active", "floor_busy", "floor_revocation_pending",
     "idempotency_key_conflict", "turn_not_renewable", "turn_not_activatable",
     "turn_not_active", "turn_not_provisionable", "turn_lease_expired",
     "turn_floor_not_found", "turn_lease_not_active",
     "participant_not_active", "speaker_participant_not_active",
-    "audio_token_window_expired"
+    "audio_token_window_expired", "queue_offer_not_active", "queue_offer_expired"
   ].includes(code)) return 409;
   if ([
     "livekit_credentials_missing", "livekit_url_required",
@@ -92,14 +92,17 @@ export async function handleGroupAudioHttpRequest({
   try {
     let result;
     if (operation === "start") {
-      if (!hasExactKeys(body, ["idempotencyKey"]) ||
+      if (!hasExactKeys(body, ["idempotencyKey", "queueRequestId"]) ||
           typeof body.idempotencyKey !== "string" ||
-          !UUID_PATTERN.test(body.idempotencyKey)) {
+          !UUID_PATTERN.test(body.idempotencyKey) ||
+          typeof body.queueRequestId !== "string" ||
+          !UUID_PATTERN.test(body.queueRequestId)) {
         sendJson(response, 400, { ok: false, error: "invalid_audio_start_data" });
         return true;
       }
       result = await audioService.start({
-        groupId, idempotencyKey: body.idempotencyKey, authenticatedUser: user
+        groupId, idempotencyKey: body.idempotencyKey,
+        queueRequestId: body.queueRequestId, authenticatedUser: user
       });
       sendJson(response, result?.replayed === true ? 200 : 201, { ok: true, turn: result });
       return true;
