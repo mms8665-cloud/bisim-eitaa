@@ -186,7 +186,7 @@ test("cookie migration inventory marks every mutation for Origin and CSRF protec
 test("central cookie route guard exists but is not mounted into the live Bearer API", () => {
   assert.match(routeGuard, /export function createCookieSessionRouteGuard/);
   assert.match(routeGuard, /await authenticate\(request\)/);
-  assert.match(routeGuard, /await handler\\(\\{ request, response, user, sessionExpiresAt \\}\\)/);
+  assert.match(routeGuard, /await handler\(\{ request, response, user, sessionExpiresAt \}\)/);
   assert.doesNotMatch(routeGuard, /sessionToken/);
   assert.match(routeGuard, /user\.id\.length > 128/);
   assert.match(routeGuard, /user\.firstName\.length > 128/);
