@@ -98,6 +98,28 @@ test("CSRF and Origin failures retain their safe status and never call handler",
   }
 });
 
+test("malformed authenticator results fail closed with a safe status", async () => {
+  const recorder = responseRecorder();
+  const guard = createCookieSessionRouteGuard({
+    authenticate: async () => ({
+      ok: "yes",
+      status: 200,
+      error: "unsafe error text",
+      user: { id: "attacker", firstName: "Unexpected", username: null }
+    }),
+    sendJson: recorder.sendJson.bind(recorder)
+  });
+  let called = false;
+  const result = await guard({}, {}, async () => { called = true; });
+
+  assert.deepEqual(result, { authorized: false, status: 401 });
+  assert.equal(called, false);
+  assert.deepEqual(recorder.calls[0].body, {
+    ok: false,
+    error: "session_required"
+  });
+});
+
 test("authentication exceptions fail closed without leaking details", async () => {
   const recorder = responseRecorder();
   const guard = createCookieSessionRouteGuard({
