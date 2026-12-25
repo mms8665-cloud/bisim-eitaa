@@ -101,6 +101,38 @@ test("every frontend state-changing API call site is represented in the route in
     "This test assumes the current Bearer-mode frontend; update deliberately during cookie migration.");
 });
 
+test("every private HTTP method is explicitly classified in the cookie migration inventory", () => {
+  const expected = [
+    ["POST", "/api/v1/groups/:groupId/invites", "Cookie session + Origin + CSRF"],
+    ["POST", "/api/v1/invites/accept", "Cookie session + Origin + CSRF"],
+    ["POST", "/api/v1/groups/:groupId/requests/:requestId/decision", "Cookie session + Origin + CSRF"],
+    ["GET", "/api/v1/groups/:groupId/requests", "Cookie session; no CSRF"],
+    ["POST", "/api/v1/groups/:groupId/requests", "Cookie session + Origin + CSRF"],
+    ["POST", "/api/v1/groups/:groupId/leave", "Cookie session + Origin + CSRF"],
+    ["GET", "/api/v1/groups/:groupId/removed-members", "Cookie session; no CSRF"],
+    ["GET", "/api/v1/groups/:groupId/banned-members", "Cookie session; no CSRF"],
+    ["POST", "/api/v1/groups/:groupId/members/:memberId/action", "Cookie session + Origin + CSRF"],
+    ["GET", "/api/v1/groups/:groupId/members", "Cookie session; no CSRF"],
+    ["GET", "/api/v1/groups/mine", "Cookie session; no CSRF"],
+    ["POST", "/api/v1/groups", "Cookie session + Origin + CSRF"],
+    ["POST", "/api/v1/me/delete", "Cookie session + Origin + CSRF"],
+    ["GET", "/api/v1/me", "Cookie session; no CSRF"],
+    ["POST", "/api/v1/auth/logout", "Cookie session + Origin + CSRF"]
+  ];
+
+  const rows = inventory.split("\\n").filter(line => line.startsWith("| "));
+  for (const [method, route, requirement] of expected) {
+    const row = rows.find(line =>
+      line.startsWith(`| ${method} |`) &&
+      line.includes(String.fromCharCode(96) + route + String.fromCharCode(96))
+    );
+    assert.ok(row, `Missing private route method classification: ${method} ${route}`);
+    assert.ok(row.includes("Bearer session"), `Current access changed unexpectedly: ${method} ${route}`);
+    assert.ok(row.includes(requirement), `Incorrect cookie requirement: ${method} ${route}`);
+  }
+  assert.equal(expected.length, 15, "The private route/method matrix must remain complete.");
+});
+
 test("legacy private-route authentication coverage remains complete until cookie migration", () => {
   const bearerReads = [...server.matchAll(/getBearerToken\(request\)/g)].length;
   const sessionLookups = [...server.matchAll(/findSessionUser\(databasePool,\s*token\)/g)].length;
