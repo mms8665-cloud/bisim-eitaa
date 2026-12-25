@@ -18,6 +18,22 @@ import {
 const enabled = Boolean(process.env.DATABASE_URL);
 const ORIGIN = "https://mms8665-cloud.github.io";
 const CSRF_SECRET = "postgres-http-cookie-session-test-secret-at-least-32-bytes";
+const PRIVATE_ROUTE_MATRIX = [
+  { method: "POST", path: "/api/v1/groups/test-group/invites" },
+  { method: "POST", path: "/api/v1/invites/accept" },
+  { method: "POST", path: "/api/v1/groups/test-group/requests/test-request/decision" },
+  { method: "GET", path: "/api/v1/groups/test-group/requests" },
+  { method: "POST", path: "/api/v1/groups/test-group/requests" },
+  { method: "POST", path: "/api/v1/groups/test-group/leave" },
+  { method: "GET", path: "/api/v1/groups/test-group/removed-members" },
+  { method: "GET", path: "/api/v1/groups/test-group/banned-members" },
+  { method: "POST", path: "/api/v1/groups/test-group/members/test-member/action" },
+  { method: "GET", path: "/api/v1/groups/test-group/members" },
+  { method: "GET", path: "/api/v1/groups/mine" },
+  { method: "POST", path: "/api/v1/groups" },
+  { method: "POST", path: "/api/v1/me/delete" },
+  { method: "GET", path: "/api/v1/me" }
+];
 
 function createTestUserId() {
   return String(crypto.randomBytes(6).readUIntBE(0, 6) + 1);
@@ -87,6 +103,20 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
               ok: true,
               user: authenticatedUser,
               method: request.method
+            });
+          });
+        }
+
+        const matrixRoute = PRIVATE_ROUTE_MATRIX.find((route) =>
+          route.method === request.method && route.path === request.url
+        );
+        if (matrixRoute) {
+          return guardCookieSessionRoute(request, response, async ({ user: authenticatedUser }) => {
+            return sendJson(response, 200, {
+              ok: true,
+              route: matrixRoute.path,
+              method: matrixRoute.method,
+              user: authenticatedUser
             });
           });
         }
@@ -168,6 +198,49 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
     });
     assert.equal(mutation.status, 200);
     assert.equal((await mutation.json()).method, "POST");
+
+    assert.equal(PRIVATE_ROUTE_MATRIX.length, 14);
+    for (const route of PRIVATE_ROUTE_MATRIX) {
+      const headers = { Origin: ORIGIN, Cookie: cookiePair };
+      if (route.method === "POST") {
+        const denied = await fetch(baseUrl + route.path, {
+          method: route.method,
+          headers
+        });
+        assert.equal(denied.status, 403, `Missing CSRF must reject ${route.method} ${route.path}`);
+        assert.equal((await denied.json()).error, "csrf_token_required");
+      }
+
+      const authorizedHeaders = { ...headers };
+      if (route.method === "POST") {
+        authorizedHeaders["X-CSRF-Token"] = loginBody.csrfToken;
+      }
+      const authorized = await fetch(baseUrl + route.path, {
+        method: route.method,
+        headers: authorizedHeaders
+      });
+      assert.equal(authorized.status, 200, `Cookie session should authorize ${route.method} ${route.path}`);
+      assert.deepEqual(await authorized.json(), {
+        ok: true,
+        route: route.path,
+        method: route.method,
+        user: {
+          id: userId,
+          firstName: user.firstName,
+          username: user.username
+        }
+      });
+
+      const untrusted = await fetch(baseUrl + route.path, {
+        method: route.method,
+        headers: {
+          ...authorizedHeaders,
+          Origin: "https://evil.example"
+        }
+      });
+      assert.equal(untrusted.status, 403, `Untrusted Origin must reject ${route.method} ${route.path}`);
+      assert.equal(untrusted.headers.get("access-control-allow-origin"), null);
+    }
 
     const logoutWithoutCsrf = await fetch(baseUrl + "/logout", {
       method: "POST",
