@@ -61,9 +61,38 @@ function sendRawHttpRequest({ port, path, headers, body }) {
         return;
       }
       const separator = response.indexOf("\r\n\r\n");
+      const responseHeaders = separator >= 0 ? response.slice(0, separator) : "";
+      let responseBody = separator >= 0 ? response.slice(separator + 4) : "";
+      if (/^transfer-encoding:\s*chunked\s*$/im.test(responseHeaders)) {
+        let offset = 0;
+        let decodedBody = "";
+        while (true) {
+          const lineEnd = responseBody.indexOf("\r\n", offset);
+          if (lineEnd < 0) {
+            reject(new Error("HTTP integration server returned an invalid chunked response"));
+            return;
+          }
+          const sizeText = responseBody.slice(offset, lineEnd).split(";", 1)[0].trim();
+          if (!/^[0-9a-f]+$/i.test(sizeText)) {
+            reject(new Error("HTTP integration server returned an invalid chunk size"));
+            return;
+          }
+          const chunkSize = Number.parseInt(sizeText, 16);
+          offset = lineEnd + 2;
+          if (chunkSize === 0) break;
+          if (offset + chunkSize + 2 > responseBody.length ||
+              responseBody.slice(offset + chunkSize, offset + chunkSize + 2) !== "\r\n") {
+            reject(new Error("HTTP integration server returned a truncated chunk"));
+            return;
+          }
+          decodedBody += responseBody.slice(offset, offset + chunkSize);
+          offset += chunkSize + 2;
+        }
+        responseBody = decodedBody;
+      }
       resolve({
         status: Number(match[1]),
-        body: separator >= 0 ? response.slice(separator + 4) : ""
+        body: responseBody
       });
     });
   });
