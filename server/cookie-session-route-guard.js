@@ -1,0 +1,69 @@
+const FAILURE_STATUSES = new Set([400, 401, 403, 405, 503]);
+
+function safeFailure(result) {
+  const status = FAILURE_STATUSES.has(result?.status) ? result.status : 401;
+  const error = typeof result?.error === "string" &&
+    /^[a-z0-9_]{1,64}$/.test(result.error)
+    ? result.error
+    : "session_required";
+  return { status, error };
+}
+
+/**
+ * Builds the shared gate for future private HTTP routes.
+ *
+ * The authenticator owns cookie, Origin, CSRF and database-session checks.
+ * A route handler is called only after those checks succeed and receives
+ * only the sanitized user identity, never the session token.
+ *
+ * This helper is intentionally not mounted in server.js while the active
+ * API and frontend still use the legacy Bearer flow.
+ */
+export function createCookieSessionRouteGuard({ authenticate, sendJson } = {}) {
+  if (typeof authenticate !== "function") {
+    throw new TypeError("A cookie-session authenticate function is required");
+  }
+  if (typeof sendJson !== "function") {
+    throw new TypeError("A JSON response function is required");
+  }
+
+  return async function guardCookieSessionRoute(request, response, handler) {
+    if (typeof handler !== "function") {
+      throw new TypeError("A protected route handler is required");
+    }
+
+    let result;
+    try {
+      result = await authenticate(request);
+    } catch {
+      sendJson(response, 503, {
+        ok: false,
+        error: "session_authentication_unavailable"
+      });
+      return { authorized: false, status: 503 };
+    }
+
+    if (!result?.ok) {
+      const failure = safeFailure(result);
+      sendJson(response, failure.status, {
+        ok: false,
+        error: failure.error
+      });
+      return { authorized: false, status: failure.status };
+    }
+
+    const user = result.user;
+    if (!user || typeof user.id !== "string" || user.id.length === 0 ||
+        typeof user.firstName !== "string" ||
+        !(user.username === null || typeof user.username === "string")) {
+      sendJson(response, 503, {
+        ok: false,
+        error: "session_identity_invalid"
+      });
+      return { authorized: false, status: 503 };
+    }
+
+    await handler({ request, response, user });
+    return { authorized: true };
+  };
+}
