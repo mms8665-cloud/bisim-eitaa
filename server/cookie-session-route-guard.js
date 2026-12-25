@@ -53,7 +53,7 @@ export function createCookieSessionRouteGuard({ authenticate, sendJson } = {}) {
     }
 
     const user = result.user;
-    if (!user || typeof user.id !== "string" || user.id.length === 0 ||
+    if (!user || typeof user.id !== "string" || !user.id.trim() || user.id.length > 128 ||
         typeof user.firstName !== "string" || user.firstName.length > 128 ||
         !(user.username === null || typeof user.username === "string") ||
         (typeof user.username === "string" && user.username.length > 64)) {
