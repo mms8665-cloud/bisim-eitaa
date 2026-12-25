@@ -111,12 +111,18 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
           route.method === request.method && route.path === request.url
         );
         if (matrixRoute) {
-          return guardCookieSessionRoute(request, response, async ({ user: authenticatedUser }) => {
+          return guardCookieSessionRoute(request, response, async ({
+            user: authenticatedUser,
+            sessionExpiresAt
+          }) => {
+            const responseUser = matrixRoute.path === "/api/v1/me"
+              ? { ...authenticatedUser, expiresAt: sessionExpiresAt }
+              : authenticatedUser;
             return sendJson(response, 200, {
               ok: true,
               route: matrixRoute.path,
               method: matrixRoute.method,
-              user: authenticatedUser
+              user: responseUser
             });
           });
         }
@@ -220,15 +226,19 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
         headers: authorizedHeaders
       });
       assert.equal(authorized.status, 200, `Cookie session should authorize ${route.method} ${route.path}`);
+      const expectedUser = {
+        id: userId,
+        firstName: user.firstName,
+        username: user.username
+      };
+      if (route.path === "/api/v1/me") {
+        expectedUser.expiresAt = loginBody.expiresAt;
+      }
       assert.deepEqual(await authorized.json(), {
         ok: true,
         route: route.path,
         method: route.method,
-        user: {
-          id: userId,
-          firstName: user.firstName,
-          username: user.username
-        }
+        user: expectedUser
       });
 
       const untrusted = await fetch(baseUrl + route.path, {
