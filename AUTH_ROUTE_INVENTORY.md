@@ -99,4 +99,4 @@ The two invite-creation UI flows share one server route; they are separate call 
 
 The login call is not routed through `apiRequest()`. It is a direct POST to `/api/v1/auth/eitaa`; its migration must accept the Set-Cookie response and store only the returned CSRF value in memory. A change limited to `apiRequest()` would therefore leave login incomplete.
 
-This audit is documentation only. `app.js` and `server.js` were not changed; active Bearer authentication remains in place. The audit was performed against app.js blob `35077323acbc99332d4a58f6684d8444fcf0a54d` and server.js blob `d39f75ecefa6a04d7e5b7c6f37672fcaa243dbf1` on main.
+The frontend audit remains documentation only. `app.js` is unchanged and still uses the in-memory Bearer token. `server.js` now imports and calls the Eitaa bootstrap Origin guard before reading the login body; all other authentication behavior remains Bearer-based. The frontend audit was performed against app.js blob `35077323acbc99332d4a58f6684d8444fcf0a54d`; the current server.js blob is `21213e26f9f99891c8867854640bcb4bf8df8e31` on main.
