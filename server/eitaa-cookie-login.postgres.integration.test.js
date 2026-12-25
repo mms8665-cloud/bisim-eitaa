@@ -138,6 +138,30 @@ test("PostgreSQL Eitaa cookie bootstrap validates initData before session creati
     assert.equal(repeatLogin.body.isNewUser, false);
     assert.equal(await countSessions(), 2);
 
+    const cookieBuildFailure = await createEitaaCookieLogin({
+      request: request(),
+      initData: signedInitData(user),
+      pool,
+      appToken: APP_TOKEN,
+      allowedOrigins: new Set([ORIGIN]),
+      csrfSecret: CSRF_SECRET,
+      buildCookieResult() {
+        throw new Error("simulated_cookie_serialization_failure");
+      }
+    });
+    assert.equal(cookieBuildFailure.status, 503);
+    assert.equal(cookieBuildFailure.body.error, "cookie_session_creation_failed");
+    const revokedAfterBuildFailure = await pool.query(
+      `SELECT revoked_at FROM user_sessions
+       WHERE eitaa_user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [userId]
+    );
+    assert.equal(revokedAfterBuildFailure.rowCount, 1);
+    assert.notEqual(revokedAfterBuildFailure.rows[0].revoked_at, null);
+    assert.equal(await countSessions(), 3);
+
     httpServer = http.createServer(async (incoming, response) => {
       try {
         if (incoming.method !== "POST" || incoming.url !== "/test-cookie-login") {
@@ -205,7 +229,7 @@ test("PostgreSQL Eitaa cookie bootstrap validates initData before session creati
     assert.equal(httpInvalidSignature.status, 401);
     assert.equal((await httpInvalidSignature.json()).error, "invalid_signature");
     assert.equal(httpInvalidSignature.headers.get("set-cookie"), null);
-    assert.equal(await countSessions(), 2);
+    assert.equal(await countSessions(), 3);
 
     const httpLogin = await fetch(httpBase + "/test-cookie-login", {
       method: "POST",
@@ -234,7 +258,7 @@ test("PostgreSQL Eitaa cookie bootstrap validates initData before session creati
       [userId, hashSessionToken(httpCookieToken)]
     );
     assert.equal(httpStoredHash.rowCount, 1);
-    assert.equal(await countSessions(), 3);
+    assert.equal(await countSessions(), 4);
   } finally {
     if (httpServer?.listening) {
       await new Promise((resolve) => httpServer.close(() => resolve()));
