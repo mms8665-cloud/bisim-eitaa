@@ -10,6 +10,7 @@ import {
   createCookieSessionAuthenticator
 } from "./cookie-session-auth.js";
 import { createCookieSessionLogout } from "./cookie-session-logout.js";
+import { createCookieSessionRouteGuard } from "./cookie-session-route-guard.js";
 import {
   handleCredentialedCorsRequest
 } from "./credentialed-cors-http-adapter.js";
@@ -48,6 +49,10 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
   const allowedOrigins = new Set([ORIGIN]);
   const authOptions = { allowedOrigins, csrfSecret: CSRF_SECRET };
   const authenticate = createCookieSessionAuthenticator(pool, authOptions);
+  const guardCookieSessionRoute = createCookieSessionRouteGuard({
+    authenticate,
+    sendJson
+  });
   const logoutCookieSession = createCookieSessionLogout(pool, authOptions);
   let server;
   let baseUrl;
@@ -77,17 +82,12 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
 
         if (request.url === "/protected" &&
             (request.method === "GET" || request.method === "POST")) {
-          const auth = await authenticate(request);
-          if (!auth.ok) {
-            return sendJson(response, auth.status, {
-              ok: false,
-              error: auth.error
+          return guardCookieSessionRoute(request, response, async ({ user: authenticatedUser }) => {
+            return sendJson(response, 200, {
+              ok: true,
+              user: authenticatedUser,
+              method: request.method
             });
-          }
-          return sendJson(response, 200, {
-            ok: true,
-            user: auth.user,
-            requiresCsrf: auth.requiresCsrf
           });
         }
 
@@ -167,7 +167,7 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
       }
     });
     assert.equal(mutation.status, 200);
-    assert.equal((await mutation.json()).requiresCsrf, true);
+    assert.equal((await mutation.json()).method, "POST");
 
     const logoutWithoutCsrf = await fetch(baseUrl + "/logout", {
       method: "POST",
