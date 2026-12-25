@@ -100,3 +100,12 @@ The two invite-creation UI flows share one server route; they are separate call 
 The login call is not routed through `apiRequest()`. It is a direct POST to `/api/v1/auth/eitaa`; its migration must accept the Set-Cookie response and store only the returned CSRF value in memory. A change limited to `apiRequest()` would therefore leave login incomplete.
 
 The frontend audit remains documentation only. `app.js` is unchanged and still uses the in-memory Bearer token. `server.js` now imports and calls the Eitaa bootstrap Origin guard before reading the login body; all other authentication behavior remains Bearer-based. The frontend audit was performed against app.js blob `35077323acbc99332d4a58f6684d8444fcf0a54d`; the current server.js blob is `21213e26f9f99891c8867854640bcb4bf8df8e31` on main.
+
+
+## Prepared cookie logout service (not mounted)
+
+`server/cookie-session-logout.js` now provides the shared logout operation for the future cookie-authenticated route. It accepts only POST, validates exactly one allowed HTTPS Origin, one session cookie, the session-bound CSRF header, and rejects method-override headers before database access. It revokes the hashed session token and then returns the same host-only HttpOnly/Secure cookie with `Max-Age=0`. Logout remains idempotent for a well-formed but already-revoked or unknown session, matching the current endpoint's behavior. Database failures return a generic 503 and do not claim success or clear the cookie.
+
+Unit tests cover successful revocation, hashed-token use, secure cookie clearing, missing/invalid CSRF, untrusted Origin, non-POST requests, and database failure. The PostgreSQL + real-HTTP integration test now calls this shared service rather than duplicating logout policy in its test handler. The service remains deliberately unmounted in `server.js`; the active endpoint still uses Bearer authentication until all private routes and the frontend migrate together.
+
+The route inventory test now also checks the current 14 Bearer-authenticated route handlers: 13 resolve the user through `findSessionUser`, while logout directly calls `revokeSession`. It checks that every documented mutating route is marked for cookie session + Origin + CSRF protection and that Eitaa bootstrap retains its separate exact-Origin exception.
