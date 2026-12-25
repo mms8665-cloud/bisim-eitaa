@@ -117,10 +117,31 @@ test("GET /api/v1/status reports unfinished capabilities honestly", async () => 
   });
 });
 
+test("Eitaa login rejects missing and untrusted Origin over real HTTP", async () => {
+  const missing = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ initData: createSignedInitData() })
+  });
+  assert.equal(missing.status, 400);
+  assert.deepEqual(await missing.json(), { ok: false, error: "origin_header_invalid" });
+
+  const untrusted = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://evil.example"
+    },
+    body: JSON.stringify({ initData: createSignedInitData() })
+  });
+  assert.equal(untrusted.status, 403);
+  assert.deepEqual(await untrusted.json(), { ok: false, error: "origin_not_allowed" });
+});
+
 test("valid signed Eitaa initData is not issued a session until PostgreSQL is configured", async () => {
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: JSON.stringify({ initData: createSignedInitData() })
   });
   assert.equal(response.status, 503);
@@ -130,7 +151,7 @@ test("valid signed Eitaa initData is not issued a session until PostgreSQL is co
 test("valid signed Eitaa initData without optional query_id is accepted", async () => {
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: JSON.stringify({ initData: createSignedInitData({ query_id: null }) })
   });
   assert.equal(response.status, 503);
@@ -141,7 +162,7 @@ test("tampered Eitaa initData is rejected", async () => {
   fields.set("user", JSON.stringify({ id: 999, first_name: "Forged" }));
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: JSON.stringify({ initData: fields.toString() })
   });
   assert.equal(response.status, 401);
@@ -152,7 +173,7 @@ test("expired Eitaa initData is rejected", async () => {
   const oldDate = String(Math.floor(Date.now() / 1000) - 7200);
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: JSON.stringify({ initData: createSignedInitData({ auth_date: oldDate }) })
   });
   assert.equal(response.status, 401);
@@ -162,7 +183,7 @@ test("expired Eitaa initData is rejected", async () => {
 test("malformed JSON is rejected by the auth endpoint", async () => {
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: "{"
   });
   assert.equal(response.status, 400);
@@ -173,7 +194,7 @@ test("duplicate initData parameters are rejected", async () => {
   const valid = createSignedInitData();
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: JSON.stringify({ initData: valid + "&user=%7B%22id%22%3A999%7D" })
   });
   assert.equal(response.status, 401);
@@ -232,7 +253,7 @@ test("future-dated Eitaa initData is rejected", async () => {
   const futureDate = String(Math.floor(Date.now() / 1000) + 300);
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: JSON.stringify({ initData: createSignedInitData({ auth_date: futureDate }) })
   });
   assert.equal(response.status, 401);
@@ -242,7 +263,7 @@ test("future-dated Eitaa initData is rejected", async () => {
 test("malformed user JSON is rejected even when the payload is correctly signed", async () => {
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: JSON.stringify({ initData: createSignedInitData({ user: "{not-json" }) })
   });
   assert.equal(response.status, 401);
@@ -252,7 +273,7 @@ test("malformed user JSON is rejected even when the payload is correctly signed"
 test("oversized request bodies are rejected", async () => {
   const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
     body: JSON.stringify({ initData: "x".repeat(20_000) })
   });
   assert.equal(response.status, 413);
