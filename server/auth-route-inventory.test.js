@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [server, client, inventory] = await Promise.all([
+const [server, client, inventory, routeGuard] = await Promise.all([
   readFile(new URL("./server.js", import.meta.url), "utf8"),
   readFile(new URL("../app.js", import.meta.url), "utf8"),
-  readFile(new URL("../AUTH_ROUTE_INVENTORY.md", import.meta.url), "utf8")
+  readFile(new URL("../AUTH_ROUTE_INVENTORY.md", import.meta.url), "utf8"),
+  readFile(new URL("./cookie-session-route-guard.js", import.meta.url), "utf8")
 ]);
 
 const expectedRegexRoutes = [
@@ -148,4 +149,13 @@ test("cookie migration inventory marks every mutation for Origin and CSRF protec
   assert.match(bootstrap, /exact HTTPS Origin validation/,
     "Bootstrap must retain its separate exact-Origin validation.");
   assert.match(inventory, /All subsequent authenticated state-changing routes must use the normal cookie-session authenticator and CSRF validation/);
+});
+
+test("central cookie route guard exists but is not mounted into the live Bearer API", () => {
+  assert.match(routeGuard, /export function createCookieSessionRouteGuard/);
+  assert.match(routeGuard, /await authenticate\(request\)/);
+  assert.match(routeGuard, /await handler\(\{ request, response, user \}\)/);
+  assert.doesNotMatch(routeGuard, /sessionToken/);
+  assert.doesNotMatch(server, /createCookieSessionRouteGuard/);
+  assert.match(inventory, /Prepared central cookie-session route guard \(not mounted\)/);
 });
