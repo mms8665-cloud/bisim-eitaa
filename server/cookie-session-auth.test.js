@@ -108,6 +108,9 @@ test("database errors are converted to a generic unavailable result", async () =
 test("malformed session rows fail closed", async () => {
   const invalidRows = [
     { id: 123, firstName: "User", username: null, expiresAt: new Date() },
+    { id: "", firstName: "User", username: null, expiresAt: new Date() },
+    { id: "   ", firstName: "User", username: null, expiresAt: new Date() },
+    { id: "x".repeat(129), firstName: "User", username: null, expiresAt: new Date() },
     { id: "eitaa-123", firstName: 123, username: null, expiresAt: new Date() },
     { id: "eitaa-123", firstName: "User", username: 42, expiresAt: new Date() },
     { id: "eitaa-123", firstName: "User", username: null, expiresAt: "not-a-date" }
