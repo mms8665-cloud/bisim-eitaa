@@ -43,6 +43,18 @@ The audio turn HTTP handler is also not mounted. Its start, listen, renew, end, 
 
 The existing server reflects only exact configured Origin strings, but it does not enable credentialed CORS, does not allow the future CSRF header, and does not reject missing Origin on state-changing requests. Configured origin strings are not currently validated as canonical HTTPS origins. Treat this as a migration blocker: do not simply add credentialed CORS headers without also enforcing the Origin and CSRF checks described below.
 
+## Eitaa login is a deliberate cookie-authentication exception
+
+`POST /api/v1/auth/eitaa` cannot pass through the normal cookie-session authenticator: a new user has no session cookie or session-bound CSRF value yet. Its safe migration sequence is separate:
+
+1. Apply the same exact HTTPS Origin allowlist at the HTTP boundary (the prepared credentialed-CORS adapter can reject missing, duplicate, malformed, or untrusted Origin before routing).
+2. Validate Eitaa's signed `initData` on the server using the configured Eitaa app token. Never trust a browser-supplied user ID or profile as authentication.
+3. Create the database session only after successful initData validation.
+4. Set the host-only HttpOnly/Secure session cookie and return only the session-bound CSRF value, expiry, and non-secret user profile. Never include the raw session token in JSON.
+5. Do not require a pre-existing session cookie or CSRF header on this login route. All subsequent authenticated state-changing routes must use the normal cookie-session authenticator and CSRF validation.
+
+This exception is not an Origin/CSRF bypass for authenticated routes. It is only the bootstrap path for creating a new authenticated session. Login must be covered by dedicated HTTP integration tests, including untrusted/missing Origin, invalid initData, and confirmation that no raw session token is returned.
+
 ## Migration invariants
 
 1. Every route marked "Cookie session" must obtain identity only from the validated session cookie after migration.
