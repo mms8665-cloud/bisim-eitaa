@@ -1,4 +1,5 @@
 import test from "node:test";
+import http from "node:http";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createDatabasePool } from "./database.js";
@@ -49,6 +50,7 @@ test("PostgreSQL Eitaa cookie bootstrap validates initData before session creati
   });
   const userId = createUserId();
   const user = { id: userId, first_name: "Cookie Bootstrap", username: "cookie_bootstrap_test" };
+  let httpServer;
 
   try {
     await runMigrations(pool);
@@ -135,7 +137,108 @@ test("PostgreSQL Eitaa cookie bootstrap validates initData before session creati
     assert.equal(repeatLogin.status, 200);
     assert.equal(repeatLogin.body.isNewUser, false);
     assert.equal(await countSessions(), 2);
+
+    httpServer = http.createServer(async (incoming, response) => {
+      try {
+        if (incoming.method !== "POST" || incoming.url !== "/test-cookie-login") {
+          response.writeHead(404, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ ok: false, error: "not_found" }));
+          return;
+        }
+        let rawBody = "";
+        for await (const chunk of incoming) rawBody += chunk;
+        const body = JSON.parse(rawBody);
+        const result = await createEitaaCookieLogin({
+          request: incoming,
+          initData: body.initData,
+          pool,
+          appToken: APP_TOKEN,
+          allowedOrigins: new Set([ORIGIN]),
+          csrfSecret: CSRF_SECRET
+        });
+        if (result.setCookie) response.setHeader("Set-Cookie", result.setCookie);
+        response.writeHead(result.status, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store"
+        });
+        response.end(JSON.stringify(result.body));
+      } catch {
+        response.writeHead(500, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ ok: false, error: "test_http_error" }));
+      }
+    });
+    await new Promise((resolve, reject) => {
+      httpServer.once("error", reject);
+      httpServer.listen(0, "127.0.0.1", resolve);
+    });
+    const httpBase = `http://127.0.0.1:${httpServer.address().port}`;
+
+    const httpMissingOrigin = await fetch(httpBase + "/test-cookie-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ initData: signedInitData(user) })
+    });
+    assert.equal(httpMissingOrigin.status, 400);
+    assert.equal((await httpMissingOrigin.json()).error, "origin_header_invalid");
+    assert.equal(httpMissingOrigin.headers.get("set-cookie"), null);
+
+    const httpUntrustedOrigin = await fetch(httpBase + "/test-cookie-login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil.example"
+      },
+      body: JSON.stringify({ initData: signedInitData(user) })
+    });
+    assert.equal(httpUntrustedOrigin.status, 403);
+    assert.equal((await httpUntrustedOrigin.json()).error, "origin_not_allowed");
+    assert.equal(httpUntrustedOrigin.headers.get("set-cookie"), null);
+
+    const httpInvalidSignature = await fetch(httpBase + "/test-cookie-login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: ORIGIN
+      },
+      body: JSON.stringify({ initData: signedInitData(user, null, true) })
+    });
+    assert.equal(httpInvalidSignature.status, 401);
+    assert.equal((await httpInvalidSignature.json()).error, "invalid_signature");
+    assert.equal(httpInvalidSignature.headers.get("set-cookie"), null);
+    assert.equal(await countSessions(), 2);
+
+    const httpLogin = await fetch(httpBase + "/test-cookie-login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: ORIGIN
+      },
+      body: JSON.stringify({ initData: signedInitData(user, "B".repeat(43)) })
+    });
+    assert.equal(httpLogin.status, 200);
+    const httpLoginBody = await httpLogin.json();
+    assert.equal(httpLoginBody.ok, true);
+    assert.equal(httpLoginBody.user.id, userId);
+    assert.equal(httpLoginBody.startParam, "B".repeat(43));
+    assert.equal(typeof httpLoginBody.csrfToken, "string");
+    assert.equal(Object.hasOwn(httpLoginBody, "token"), false);
+    assert.equal(Object.hasOwn(httpLoginBody, "session"), false);
+    const httpSetCookie = httpLogin.headers.get("set-cookie");
+    assert.match(httpSetCookie, /^__Host-bisim_session=/);
+    assert.match(httpSetCookie, /HttpOnly/);
+    assert.match(httpSetCookie, /Secure/);
+    assert.match(httpSetCookie, /SameSite=None/);
+    const httpCookieToken = httpSetCookie.split(";")[0].split("=")[1];
+    const httpStoredHash = await pool.query(
+      "SELECT token_hash FROM user_sessions WHERE eitaa_user_id = $1 AND token_hash = $2",
+      [userId, hashSessionToken(httpCookieToken)]
+    );
+    assert.equal(httpStoredHash.rowCount, 1);
+    assert.equal(await countSessions(), 3);
   } finally {
+    if (httpServer?.listening) {
+      await new Promise((resolve) => httpServer.close(() => resolve()));
+    }
     await pool.query("DELETE FROM user_sessions WHERE eitaa_user_id = $1", [userId]).catch(() => {});
     await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [userId]).catch(() => {});
     await pool.end();
