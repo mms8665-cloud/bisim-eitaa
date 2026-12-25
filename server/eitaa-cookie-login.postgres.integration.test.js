@@ -152,14 +152,11 @@ test("PostgreSQL Eitaa cookie bootstrap validates initData before session creati
     assert.equal(cookieBuildFailure.status, 503);
     assert.equal(cookieBuildFailure.body.error, "cookie_session_creation_failed");
     const revokedAfterBuildFailure = await pool.query(
-      `SELECT revoked_at FROM user_sessions
-       WHERE eitaa_user_id = $1
-       ORDER BY created_at DESC
-       LIMIT 1`,
+      `SELECT COUNT(*)::int AS count FROM user_sessions
+       WHERE eitaa_user_id = $1 AND revoked_at IS NOT NULL`,
       [userId]
     );
-    assert.equal(revokedAfterBuildFailure.rowCount, 1);
-    assert.notEqual(revokedAfterBuildFailure.rows[0].revoked_at, null);
+    assert.equal(revokedAfterBuildFailure.rows[0].count, 1);
     assert.equal(await countSessions(), 3);
 
     httpServer = http.createServer(async (incoming, response) => {
