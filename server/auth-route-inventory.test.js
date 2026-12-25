@@ -101,9 +101,9 @@ test("every frontend state-changing API call site is represented in the route in
 });
 
 test("legacy private-route authentication coverage remains complete until cookie migration", () => {
-  const bearerReads = [...server.matchAll(/getBearerToken\\(request\\)/g)].length;
-  const sessionLookups = [...server.matchAll(/findSessionUser\\(databasePool,\\s*token\\)/g)].length;
-  const logoutRevocations = [...server.matchAll(/revokeSession\\(databasePool,\\s*token\\)/g)].length;
+  const bearerReads = [...server.matchAll(/getBearerToken\(request\)/g)].length;
+  const sessionLookups = [...server.matchAll(/findSessionUser\(databasePool,\s*token\)/g)].length;
+  const logoutRevocations = [...server.matchAll(/revokeSession\(databasePool,\s*token\)/g)].length;
 
   // There are 14 private route handlers: 13 resolve a user and logout
   // intentionally revokes the presented session directly for idempotency.
@@ -111,9 +111,9 @@ test("legacy private-route authentication coverage remains complete until cookie
   assert.equal(sessionLookups, 13, "Every private route except logout must resolve its user.");
   assert.equal(logoutRevocations, 1, "Logout must revoke the presented session.");
 
-  const logoutBlock = server.match(/if \\(request\\.url === "\\/api\\/v1\\/auth\\/logout"[\\s\\S]*?\\n  }/);
+  const logoutBlock = server.match(/if \(request\.url === "\/api\/v1\/auth\/logout"[\s\S]*?\n  }/);
   assert.ok(logoutBlock, "Logout route declaration must remain present.");
-  assert.match(logoutBlock[0], /revokeSession\\(databasePool, token\\)/,
+  assert.match(logoutBlock[0], /revokeSession\(databasePool, token\)/,
     "Logout must revoke the database session before reporting success.");
 });
 
@@ -131,16 +131,18 @@ test("cookie migration inventory marks every mutation for Origin and CSRF protec
   ];
 
   for (const route of protectedMutations) {
-    const row = inventory.split("\\n").find(line =>
-      line.startsWith("| POST |") && line.includes("`" + route + "`")
+    const row = inventory.split("\n").find(line =>
+      line.startsWith("| POST |") &&
+      line.includes(String.fromCharCode(96) + route + String.fromCharCode(96))
     );
-    assert.ok(row, `Missing POST inventory row: ${route}`);
-    assert.match(row, /Cookie session \\+ Origin \\+ CSRF/,
-      `Mutation is not marked for cookie session and CSRF: ${route}`);
+    assert.ok(row, "Missing POST inventory row: " + route);
+    assert.match(row, /Cookie session \+ Origin \+ CSRF/,
+      "Mutation is not marked for cookie session and CSRF: " + route);
   }
 
-  const bootstrap = inventory.split("\\n").find(line =>
-    line.startsWith("| POST |") && line.includes("`/api/v1/auth/eitaa`")
+  const bootstrap = inventory.split("\n").find(line =>
+    line.startsWith("| POST |") &&
+    line.includes(String.fromCharCode(96) + "/api/v1/auth/eitaa" + String.fromCharCode(96))
   );
   assert.ok(bootstrap, "Eitaa bootstrap route must remain documented.");
   assert.match(bootstrap, /exact HTTPS Origin validation/,
