@@ -9,12 +9,24 @@ function safeFailure(result) {
   return { status, error };
 }
 
+function normalizeSessionExpiry(value) {
+  const timestamp = value instanceof Date
+    ? value.getTime()
+    : typeof value === "string"
+      ? Date.parse(value)
+      : Number.NaN;
+  return Number.isFinite(timestamp)
+    ? new Date(timestamp).toISOString()
+    : null;
+}
+
 /**
  * Builds the shared gate for future private HTTP routes.
  *
  * The authenticator owns cookie, Origin, CSRF and database-session checks.
  * A route handler is called only after those checks succeed and receives
- * only the sanitized user identity, never the session token.
+ * the sanitized user identity plus a validated ISO session-expiry value.
+ * The raw session token is never passed to route code.
  *
  * This helper is intentionally not mounted in server.js while the active
  * API and frontend still use the legacy Bearer flow.
@@ -64,7 +76,16 @@ export function createCookieSessionRouteGuard({ authenticate, sendJson } = {}) {
       return { authorized: false, status: 503 };
     }
 
-    await handler({ request, response, user });
+    const sessionExpiresAt = normalizeSessionExpiry(result.expiresAt);
+    if (!sessionExpiresAt) {
+      sendJson(response, 503, {
+        ok: false,
+        error: "session_expiry_invalid"
+      });
+      return { authorized: false, status: 503 };
+    }
+
+    await handler({ request, response, user, sessionExpiresAt });
     return { authorized: true };
   };
 }
