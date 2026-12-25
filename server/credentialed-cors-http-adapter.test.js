@@ -98,16 +98,34 @@ test("Eitaa login bootstrap POST is allowed through only with the exact configur
 });
 
 test("Eitaa login bootstrap rejects missing and untrusted Origin before route handling", () => {
-  for (const request of [
-    { method: "POST", headers: { "content-type": "application/json" }, rawHeaders: ["Content-Type", "application/json"] },
-    makeRequest("POST", { origin: "https://evil.example", "content-type": "application/json" })
-  ]) {
+  const cases = [
+    {
+      request: {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        rawHeaders: ["Content-Type", "application/json"]
+      },
+      status: 400,
+      error: "origin_header_invalid"
+    },
+    {
+      request: makeRequest("POST", {
+        origin: "https://evil.example",
+        "content-type": "application/json"
+      }),
+      status: 403,
+      error: "origin_not_allowed"
+    }
+  ];
+
+  for (const { request, status, error } of cases) {
     const response = makeResponse();
     const result = handleCredentialedCorsRequest(request, response, { allowedOrigins });
     assert.equal(result.handled, true);
-    assert.equal(response.status, 403);
+    assert.equal(response.status, status);
     assert.equal(response.ended, true);
     assert.equal(response.headers.has("access-control-allow-origin"), false);
+    assert.deepEqual(JSON.parse(response.body), { ok: false, error });
   }
 });
 
