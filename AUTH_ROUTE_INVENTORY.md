@@ -109,3 +109,10 @@ The frontend audit remains documentation only. `app.js` is unchanged and still u
 Unit tests cover successful revocation, hashed-token use, secure cookie clearing, missing/invalid CSRF, untrusted Origin, non-POST requests, and database failure. The PostgreSQL + real-HTTP integration test now calls this shared service rather than duplicating logout policy in its test handler. The service remains deliberately unmounted in `server.js`; the active endpoint still uses Bearer authentication until all private routes and the frontend migrate together.
 
 The route inventory test now also checks the current 14 Bearer-authenticated route handlers: 13 resolve the user through `findSessionUser`, while logout directly calls `revokeSession`. It checks that every documented mutating route is marked for cookie session + Origin + CSRF protection and that Eitaa bootstrap retains its separate exact-Origin exception.
+
+
+## Prepared central cookie-session route guard (not mounted)
+
+`server/cookie-session-route-guard.js` now exposes `createCookieSessionRouteGuard({ authenticate, sendJson })`. It delegates all cookie, exact-Origin, CSRF, and database-session validation to the existing cookie-session authenticator. A private route handler is invoked only after successful authentication and receives exactly `{ request, response, user }`; it never receives the raw session token or session expiry metadata. Authentication exceptions and invalid identity objects fail closed with generic errors. The helper also constrains failure status codes and error identifiers before sending a response.
+
+Unit tests cover factory validation, authorized dispatch, absence of token data in route context, unauthenticated access, CSRF/Origin rejection, authentication exceptions, invalid identities, and missing handlers. The route-inventory test confirms the helper exists but is not imported by the active `server.js`. This is a prepared shared guard, not yet a replacement for the 14 legacy Bearer checks. It must be integrated into every private route in one reviewed server migration, together with cookie login, CORS, logout, CSRF, and frontend changes.
