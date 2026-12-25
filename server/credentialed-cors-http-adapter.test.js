@@ -83,6 +83,34 @@ test("unsupported actual method is rejected before route handling", () => {
   assert.equal(response.ended, true);
 });
 
+
+test("Eitaa login bootstrap POST is allowed through only with the exact configured Origin", () => {
+  const response = makeResponse();
+  const result = handleCredentialedCorsRequest(
+    makeRequest("POST", { "content-type": "application/json" }),
+    response,
+    { allowedOrigins }
+  );
+  assert.deepEqual(result, { handled: false, allowed: true, preflight: false });
+  assert.equal(response.ended, false);
+  assert.equal(response.headers.get("access-control-allow-origin"), ORIGIN);
+  assert.equal(response.headers.get("access-control-allow-credentials"), "true");
+});
+
+test("Eitaa login bootstrap rejects missing and untrusted Origin before route handling", () => {
+  for (const request of [
+    { method: "POST", headers: { "content-type": "application/json" }, rawHeaders: ["Content-Type", "application/json"] },
+    makeRequest("POST", { origin: "https://evil.example", "content-type": "application/json" })
+  ]) {
+    const response = makeResponse();
+    const result = handleCredentialedCorsRequest(request, response, { allowedOrigins });
+    assert.equal(result.handled, true);
+    assert.equal(response.status, 403);
+    assert.equal(response.ended, true);
+    assert.equal(response.headers.has("access-control-allow-origin"), false);
+  }
+});
+
 test("invalid response adapter is rejected", () => {
   assert.throws(() => handleCredentialedCorsRequest(
     makeRequest("GET"), {}, { allowedOrigins }
