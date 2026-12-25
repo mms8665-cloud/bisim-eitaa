@@ -164,8 +164,10 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         ],
         body: JSON.stringify({ initData: createSignedInitData(user) })
       });
-      assert.equal(duplicateOrigin.status, 400,
-        "the Node HTTP boundary must reject duplicate Origin headers");
+      assert.equal(duplicateOrigin.status, 400);
+      assert.deepEqual(JSON.parse(duplicateOrigin.body), {
+        ok: false, error: "origin_header_invalid"
+      });
 
       const after = await pool.query(
         "SELECT COUNT(*)::int AS count FROM user_sessions WHERE eitaa_user_id = $1",
