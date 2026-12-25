@@ -43,7 +43,7 @@ export function createCookieSessionRouteGuard({ authenticate, sendJson } = {}) {
       return { authorized: false, status: 503 };
     }
 
-    if (!result?.ok) {
+    if (result?.ok !== true) {
       const failure = safeFailure(result);
       sendJson(response, failure.status, {
         ok: false,
