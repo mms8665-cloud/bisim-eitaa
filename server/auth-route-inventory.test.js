@@ -191,6 +191,8 @@ test("central cookie route guard exists but is not mounted into the live Bearer 
   assert.match(routeGuard, /user\.id\.length > 128/);
   assert.match(routeGuard, /user\.firstName\.length > 128/);
   assert.match(routeGuard, /user\.username\.length > 64/);
+  assert.match(routeGuard, /normalizeSessionExpiry/);
+  assert.match(routeGuard, /sessionExpiresAt/);
   assert.doesNotMatch(server, /createCookieSessionRouteGuard/);
   assert.match(inventory, /Prepared central cookie-session route guard \(not mounted\)/);
 });
