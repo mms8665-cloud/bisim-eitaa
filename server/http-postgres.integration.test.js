@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
+import http from "node:http";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { createDatabasePool } from "./database.js";
@@ -29,6 +30,28 @@ function createSignedInitData(user, startParam = null) {
   const hash = crypto.createHmac("sha256", secretKey).update(pairs.join("\n")).digest("hex");
   fields.set("hash", hash);
   return fields.toString();
+}
+
+
+function sendRawHttpRequest({ port, path, headers, body }) {
+  return new Promise((resolve, reject) => {
+    const request = http.request({
+      hostname: "127.0.0.1",
+      port,
+      path,
+      method: "POST",
+      headers
+    }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({
+        status: response.statusCode,
+        body: Buffer.concat(chunks).toString("utf8")
+      }));
+    });
+    request.once("error", reject);
+    request.end(body);
+  });
 }
 
 async function getFreePort() {
@@ -114,6 +137,21 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       assert.equal(untrustedOrigin.status, 403);
       assert.deepEqual(await untrustedOrigin.json(), {
         ok: false, error: "origin_not_allowed"
+      });
+
+      const duplicateOrigin = await sendRawHttpRequest({
+        port: Number(new URL(baseUrl).port),
+        path: "/api/v1/auth/eitaa",
+        headers: [
+          "Content-Type", "application/json",
+          "Origin", "https://mms8665-cloud.github.io",
+          "Origin", "https://mms8665-cloud.github.io"
+        ],
+        body: JSON.stringify({ initData: createSignedInitData(user) })
+      });
+      assert.equal(duplicateOrigin.status, 400);
+      assert.deepEqual(JSON.parse(duplicateOrigin.body), {
+        ok: false, error: "origin_header_invalid"
       });
 
       const after = await pool.query(
