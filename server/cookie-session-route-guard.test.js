@@ -52,6 +52,7 @@ test("authorized route receives sanitized identity but no session token", async 
   });
   assert.equal("sessionToken" in handlerArguments, false);
   assert.equal("expiresAt" in handlerArguments, false);
+  assert.equal(handlerArguments.sessionExpiresAt, "2030-01-01T00:00:00.000Z");
   assert.equal(recorder.calls.length, 0);
 });
 
@@ -162,6 +163,28 @@ test("invalid or oversized identity fields fail closed", async () => {
     assert.deepEqual(recorder.calls[0].body, {
       ok: false,
       error: "session_identity_invalid"
+    });
+  }
+});
+
+test("invalid session expiry fails closed before route dispatch", async () => {
+  for (const expiresAt of [undefined, "not-a-date", new Date(Number.NaN), 123]) {
+    const recorder = responseRecorder();
+    const guard = createCookieSessionRouteGuard({
+      authenticate: async () => ({
+        ok: true,
+        user: { id: "eitaa-user-123", firstName: "Test", username: null },
+        expiresAt
+      }),
+      sendJson: recorder.sendJson.bind(recorder)
+    });
+    let called = false;
+    const result = await guard({}, {}, async () => { called = true; });
+    assert.deepEqual(result, { authorized: false, status: 503 });
+    assert.equal(called, false);
+    assert.deepEqual(recorder.calls[0].body, {
+      ok: false,
+      error: "session_expiry_invalid"
     });
   }
 });
