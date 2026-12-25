@@ -1,6 +1,6 @@
 import { validateEitaaInitData } from "./auth.js";
 import { evaluateEitaaBootstrapOrigin } from "./eitaa-bootstrap-origin.js";
-import { createSessionInDatabase } from "./sessions-repository.js";
+import { createSessionInDatabase, revokeSession } from "./sessions-repository.js";
 import { buildSessionCookieLoginResult } from "./cookie-session-lifecycle.js";
 
 const SAME_SITE_VALUES = new Set(["Strict", "Lax", "None"]);
@@ -18,7 +18,8 @@ export async function createEitaaCookieLogin({
   allowedOrigins,
   csrfSecret,
   sameSite = "None",
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  buildCookieResult = buildSessionCookieLoginResult
 } = {}) {
   const origin = evaluateEitaaBootstrapOrigin(request, allowedOrigins);
   if (!origin.allowed) {
@@ -30,7 +31,8 @@ export async function createEitaaCookieLogin({
 
   if (typeof csrfSecret !== "string" ||
       Buffer.byteLength(csrfSecret, "utf8") < 32 ||
-      !SAME_SITE_VALUES.has(sameSite)) {
+      !SAME_SITE_VALUES.has(sameSite) ||
+      typeof buildCookieResult !== "function") {
     return {
       status: 503,
       body: { ok: false, error: "cookie_auth_not_configured" }
@@ -64,7 +66,7 @@ export async function createEitaaCookieLogin({
   }
 
   try {
-    const cookie = buildSessionCookieLoginResult(session, {
+    const cookie = buildCookieResult(session, {
       csrfSecret,
       sameSite,
       now: nowMs
@@ -83,6 +85,11 @@ export async function createEitaaCookieLogin({
       }
     };
   } catch {
+    // Do not leave a usable DB session behind when cookie/CSRF construction fails.
+    // Revocation is best-effort: a database outage must not expose the session token.
+    try {
+      await revokeSession(pool, session.token);
+    } catch {}
     return {
       status: 503,
       body: { ok: false, error: "cookie_session_creation_failed" }
