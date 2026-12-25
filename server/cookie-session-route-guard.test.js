@@ -138,21 +138,30 @@ test("authentication exceptions fail closed without leaking details", async () =
   assert.equal(JSON.stringify(recorder.calls).includes("database password"), false);
 });
 
-test("invalid identity fails closed and does not run route handler", async () => {
-  const recorder = responseRecorder();
-  const guard = createCookieSessionRouteGuard({
-    authenticate: async () => ({ ok: true, user: { id: "", firstName: "Bad", username: null } }),
-    sendJson: recorder.sendJson.bind(recorder)
-  });
-  let called = false;
-  const result = await guard({}, {}, async () => { called = true; });
+test("invalid or oversized identity fields fail closed", async () => {
+  const invalidUsers = [
+    { id: "", firstName: "Bad", username: null },
+    { id: "u", firstName: "x".repeat(129), username: null },
+    { id: "u", firstName: "Valid", username: "x".repeat(65) },
+    { id: "u", firstName: "Valid", username: 42 }
+  ];
 
-  assert.deepEqual(result, { authorized: false, status: 503 });
-  assert.equal(called, false);
-  assert.deepEqual(recorder.calls[0].body, {
-    ok: false,
-    error: "session_identity_invalid"
-  });
+  for (const user of invalidUsers) {
+    const recorder = responseRecorder();
+    const guard = createCookieSessionRouteGuard({
+      authenticate: async () => ({ ok: true, user }),
+      sendJson: recorder.sendJson.bind(recorder)
+    });
+    let called = false;
+    const result = await guard({}, {}, async () => { called = true; });
+
+    assert.deepEqual(result, { authorized: false, status: 503 });
+    assert.equal(called, false);
+    assert.deepEqual(recorder.calls[0].body, {
+      ok: false,
+      error: "session_identity_invalid"
+    });
+  }
 });
 
 test("missing protected handler is a programmer error", async () => {
