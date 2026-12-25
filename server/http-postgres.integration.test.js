@@ -87,6 +87,43 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
     }
     assert.equal(ready, true, "HTTP integration server should become database-ready");
 
+    await t.test("missing and untrusted Origin are rejected before any session is created", async () => {
+      const before = await pool.query(
+        "SELECT COUNT(*)::int AS count FROM user_sessions WHERE eitaa_user_id = $1",
+        [userId]
+      );
+
+      const missingOrigin = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: createSignedInitData(user) })
+      });
+      assert.equal(missingOrigin.status, 400);
+      assert.deepEqual(await missingOrigin.json(), {
+        ok: false, error: "origin_header_invalid"
+      });
+
+      const untrustedOrigin = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://evil.example"
+        },
+        body: JSON.stringify({ initData: createSignedInitData(user) })
+      });
+      assert.equal(untrustedOrigin.status, 403);
+      assert.deepEqual(await untrustedOrigin.json(), {
+        ok: false, error: "origin_not_allowed"
+      });
+
+      const after = await pool.query(
+        "SELECT COUNT(*)::int AS count FROM user_sessions WHERE eitaa_user_id = $1",
+        [userId]
+      );
+      assert.equal(after.rows[0].count, before.rows[0].count,
+        "rejected bootstrap requests must not create database sessions");
+    });
+
     await t.test("valid signed Eitaa initData creates a session and forwards a verified invitation start parameter", async () => {
       const inviteStartParam = "I".repeat(43);
       const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
