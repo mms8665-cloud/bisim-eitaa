@@ -4,20 +4,12 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
-import {
-  createSessionInDatabase,
-  revokeSession
-} from "./sessions-repository.js";
-import {
-  authorizeCookieHttpRequest
-} from "./request-security-policy.js";
-import {
-  buildSessionCookieLoginResult,
-  buildSessionCookieLogoutHeader
-} from "./cookie-session-lifecycle.js";
+import { createSessionInDatabase } from "./sessions-repository.js";
+import { buildSessionCookieLoginResult } from "./cookie-session-lifecycle.js";
 import {
   createCookieSessionAuthenticator
 } from "./cookie-session-auth.js";
+import { createCookieSessionLogout } from "./cookie-session-logout.js";
 import {
   handleCredentialedCorsRequest
 } from "./credentialed-cors-http-adapter.js";
@@ -39,16 +31,6 @@ function sendJson(response, status, payload) {
   response.end(JSON.stringify(payload));
 }
 
-function authFailureStatus(reason) {
-  if (reason === "origin_not_allowed" || reason === "csrf_token_required" ||
-      reason === "csrf_token_invalid") return 403;
-  if (reason === "method_not_allowed") return 405;
-  if (reason === "csrf_not_configured") return 503;
-  if (reason === "invalid_request" || reason === "request_headers_invalid" ||
-      reason === "origin_header_invalid" || reason === "csrf_header_invalid" ||
-      reason === "method_override_not_allowed") return 400;
-  return 401;
-}
 
 test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout compose end-to-end", {
   skip: !enabled
@@ -66,6 +48,7 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
   const allowedOrigins = new Set([ORIGIN]);
   const authOptions = { allowedOrigins, csrfSecret: CSRF_SECRET };
   const authenticate = createCookieSessionAuthenticator(pool, authOptions);
+  const logoutCookieSession = createCookieSessionLogout(pool, authOptions);
   let server;
   let baseUrl;
 
@@ -109,16 +92,9 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
         }
 
         if (request.url === "/logout" && request.method === "POST") {
-          const decision = authorizeCookieHttpRequest(request, authOptions);
-          if (!decision.allowed) {
-            return sendJson(response, authFailureStatus(decision.reason), {
-              ok: false,
-              error: decision.reason
-            });
-          }
-          await revokeSession(pool, decision.sessionToken);
-          response.setHeader("Set-Cookie", buildSessionCookieLogoutHeader());
-          return sendJson(response, 200, { ok: true, loggedOut: true });
+          const result = await logoutCookieSession(request);
+          if (result.setCookie) response.setHeader("Set-Cookie", result.setCookie);
+          return sendJson(response, result.status, result.body);
         }
 
         return sendJson(response, 404, { ok: false, error: "not_found" });
