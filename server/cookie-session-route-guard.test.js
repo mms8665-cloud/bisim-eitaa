@@ -141,6 +141,8 @@ test("authentication exceptions fail closed without leaking details", async () =
 test("invalid or oversized identity fields fail closed", async () => {
   const invalidUsers = [
     { id: "", firstName: "Bad", username: null },
+    { id: "   ", firstName: "Bad", username: null },
+    { id: "x".repeat(129), firstName: "Bad", username: null },
     { id: "u", firstName: "x".repeat(129), username: null },
     { id: "u", firstName: "Valid", username: "x".repeat(65) },
     { id: "u", firstName: "Valid", username: 42 }
