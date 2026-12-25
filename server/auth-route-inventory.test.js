@@ -120,7 +120,7 @@ test("every private HTTP method is explicitly classified in the cookie migration
     ["POST", "/api/v1/auth/logout", "Cookie session + Origin + CSRF"]
   ];
 
-  const rows = inventory.split("\\n").filter(line => line.startsWith("| "));
+  const rows = inventory.split("\n").filter(line => line.startsWith("| "));
   for (const [method, route, requirement] of expected) {
     const row = rows.find(line =>
       line.startsWith(`| ${method} |`) &&
