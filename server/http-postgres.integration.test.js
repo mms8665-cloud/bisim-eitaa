@@ -203,6 +203,11 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       assert.equal(body.ok, true);
       assert.equal(body.user.id, userId);
       assert.equal(body.user.firstName, user.first_name);
+      assert.deepEqual(Object.keys(body.user).sort(),
+        ["expiresAt", "firstName", "id", "username"]);
+      assert.equal(typeof body.user.expiresAt, "string");
+      assert.ok(Number.isFinite(Date.parse(body.user.expiresAt)));
+      assert.equal(JSON.stringify(body).includes(sessionToken), false);
     });
 
     await t.test("group creation, lookup, and active roster work through HTTP", async () => {
