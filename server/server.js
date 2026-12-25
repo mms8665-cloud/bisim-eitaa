@@ -1,5 +1,6 @@
 import http from "node:http";
 import { validateEitaaInitData } from "./auth.js";
+import { evaluateEitaaBootstrapOrigin } from "./eitaa-bootstrap-origin.js";
 import { checkDatabase, createDatabasePool } from "./database.js";
 import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
 import { createGroupInDatabase, findGroupOwnedByUser, listDiscoverableGroups, GroupPersistenceError } from "./groups-repository.js";
@@ -104,6 +105,12 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (request.url === "/api/v1/auth/eitaa" && request.method === "POST") {
+    const originDecision = evaluateEitaaBootstrapOrigin(request, ALLOWED_ORIGINS);
+    if (!originDecision.allowed) {
+      return sendJson(response, originDecision.status, {
+        ok: false, error: originDecision.error
+      });
+    }
     if (!EITAA_APP_TOKEN) {
       return sendJson(response, 503, { ok: false, error: "auth_not_configured" });
     }
