@@ -132,11 +132,6 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
       server.listen(0, "127.0.0.1", resolve);
     });
     baseUrl = `http://127.0.0.1:${server.address().port}`;
-    t.after(async () => {
-      await new Promise((resolve, reject) => {
-        server.close((error) => error ? reject(error) : resolve());
-      });
-    });
 
     const loginResponse = await fetch(baseUrl + "/test-login", {
       method: "POST",
