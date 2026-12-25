@@ -53,7 +53,7 @@ The existing server reflects only exact configured Origin strings, but it does n
 4. Set the host-only HttpOnly/Secure session cookie and return only the session-bound CSRF value, expiry, and non-secret user profile. Never include the raw session token in JSON.
 5. Do not require a pre-existing session cookie or CSRF header on this login route. All subsequent authenticated state-changing routes must use the normal cookie-session authenticator and CSRF validation.
 
-This exception is not an Origin/CSRF bypass for authenticated routes. It is only the bootstrap path for creating a new authenticated session. Login must be covered by dedicated HTTP integration tests, including untrusted/missing Origin, invalid initData, and confirmation that no raw session token is returned.
+This exception is not an Origin/CSRF bypass for authenticated routes. It is only the bootstrap path for creating a new authenticated session. Login must be covered by dedicated HTTP integration tests, including untrusted/missing Origin, invalid initData, and confirmation that no raw session token is returned. The current `credentialed-cors-http-adapter.test.js` now checks the bootstrap Origin gate at the adapter boundary (allowed POST continues; missing/untrusted Origin is rejected). This is an adapter unit test only: it does not invoke the live Eitaa login route, create a database session, issue a cookie, or inspect the login JSON response. The existing `auth.test.js` separately covers invalid signatures. A true route-level HTTP test for session creation/cookie issuance/token non-disclosure remains outstanding.
 
 ## Migration invariants
 
