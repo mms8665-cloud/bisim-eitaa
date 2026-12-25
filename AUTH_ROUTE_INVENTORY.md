@@ -99,6 +99,10 @@ The two invite-creation UI flows share one server route; they are separate call 
 
 The login call is not routed through `apiRequest()`. It is a direct POST to `/api/v1/auth/eitaa`; its migration must accept the Set-Cookie response and store only the returned CSRF value in memory. A change limited to `apiRequest()` would therefore leave login incomplete.
 
+The private route migration matrix is method-specific: there are 14 private path patterns and 15 protected method/path combinations because `/api/v1/groups/:groupId/requests` supports both authenticated GET and CSRF-protected POST. Read-only GET routes still require a valid session and exact Origin, but not a CSRF token. Every POST mutation requires session + exact Origin + CSRF after migration.
+
+The current `GET /api/v1/me` handler returns the full `findSessionUser` row, including `expiresAt`. The prepared central route guard intentionally passes only the profile identity (`id`, `firstName`, `username`) to handlers. Before migrating this endpoint, its response contract must be deliberately settled: either expose expiry as a separately validated, non-secret session field or return only the safe profile. Do not pass the raw session token into route handlers merely to preserve the old response shape. The current frontend audit found no call to `/api/v1/me`, but external-client compatibility has not been established.
+
 The frontend audit remains documentation only. `app.js` is unchanged and still uses the in-memory Bearer token. `server.js` now imports and calls the Eitaa bootstrap Origin guard before reading the login body; all other authentication behavior remains Bearer-based. The frontend audit was performed against app.js blob `35077323acbc99332d4a58f6684d8444fcf0a54d`; the current server.js blob is `21213e26f9f99891c8867854640bcb4bf8df8e31` on main.
 
 
