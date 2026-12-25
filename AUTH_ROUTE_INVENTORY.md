@@ -73,7 +73,7 @@ The active API still uses Bearer tokens. Cookie and CSRF helpers are preparation
 
 ## Prepared CORS policy helper (not mounted)
 
-`server/credentialed-cors-policy.js` now contains a pure policy adapter for future credentialed CORS responses. It validates one exact allowlisted HTTPS Origin, checks preflight method/header requests, and returns exact-origin credentialed response headers. It is not imported by `server.js`; no preflight behavior or CORS response behavior has changed in the running API. The final API origin and Eitaa WebView cookie compatibility remain unresolved, so this helper must not be treated as an enabled CORS configuration.
+`server/credentialed-cors-policy.js` now contains a pure policy adapter for future credentialed CORS responses. It validates one exact allowlisted HTTPS Origin, checks preflight method/header requests, and returns exact-origin credentialed response headers. It is not imported by `server.js`; no preflight behavior or CORS response behavior has changed in the running API. The final API origin and Eitaa WebView cookie compatibility remain unresolved, so this helper must not be treated as an enabled CORS configuration. A separate `credentialed-cors-http-adapter.integration.test.js` now exercises the adapter through a real ephemeral Node HTTP server: allowed credentialed requests, preflight headers, and rejection of an untrusted Origin. This verifies the adapter's HTTP boundary only; it does not mean the adapter is mounted in production `server.js`.
 
 
 ## Frontend call-site audit (verified against app.js)
