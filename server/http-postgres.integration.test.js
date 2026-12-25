@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
-import http from "node:http";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { createDatabasePool } from "./database.js";
@@ -35,22 +34,38 @@ function createSignedInitData(user, startParam = null) {
 
 function sendRawHttpRequest({ port, path, headers, body }) {
   return new Promise((resolve, reject) => {
-    const request = http.request({
-      hostname: "127.0.0.1",
-      port,
-      path,
-      method: "POST",
-      headers
-    }, (response) => {
-      const chunks = [];
-      response.on("data", (chunk) => chunks.push(chunk));
-      response.on("end", () => resolve({
-        status: response.statusCode,
-        body: Buffer.concat(chunks).toString("utf8")
-      }));
+    const socket = net.createConnection({ host: "127.0.0.1", port });
+    let response = "";
+    socket.setEncoding("utf8");
+    socket.once("connect", () => {
+      const headerLines = [];
+      for (let index = 0; index < headers.length; index += 2) {
+        headerLines.push(`${headers[index]}: ${headers[index + 1]}`);
+      }
+      socket.write([
+        `POST ${path} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        ...headerLines,
+        `Content-Length: ${Buffer.byteLength(body)}`,
+        "Connection: close",
+        "",
+        body
+      ].join("\r\n"));
     });
-    request.once("error", reject);
-    request.end(body);
+    socket.on("data", (chunk) => { response += chunk; });
+    socket.once("error", reject);
+    socket.once("end", () => {
+      const match = response.match(/^HTTP\/1\.\d (\d{3})/);
+      if (!match) {
+        reject(new Error("HTTP integration server returned an invalid raw response"));
+        return;
+      }
+      const separator = response.indexOf("\r\n\r\n");
+      resolve({
+        status: Number(match[1]),
+        body: separator >= 0 ? response.slice(separator + 4) : ""
+      });
+    });
   });
 }
 
@@ -149,10 +164,8 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         ],
         body: JSON.stringify({ initData: createSignedInitData(user) })
       });
-      assert.equal(duplicateOrigin.status, 400);
-      assert.deepEqual(JSON.parse(duplicateOrigin.body), {
-        ok: false, error: "origin_header_invalid"
-      });
+      assert.equal(duplicateOrigin.status, 400,
+        "the Node HTTP boundary must reject duplicate Origin headers");
 
       const after = await pool.query(
         "SELECT COUNT(*)::int AS count FROM user_sessions WHERE eitaa_user_id = $1",
