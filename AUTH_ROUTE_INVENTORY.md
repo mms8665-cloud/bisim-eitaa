@@ -9,7 +9,7 @@ This inventory is based on the current `server/server.js` and the queue/audio ha
 | GET | `/health` | Public | No session or CSRF; keep response minimal |
 | GET | `/health/ready` | Public | No session or CSRF; do not expose secrets |
 | GET | `/api/v1/status` | Public | No session or CSRF; retain only operational status |
-| POST | `/api/v1/auth/eitaa` | Public Eitaa initData validation | Exact Origin policy; issue HttpOnly cookie and return CSRF value only after successful validation |
+| POST | `/api/v1/auth/eitaa` | Public signed Eitaa initData + exact HTTPS Origin validation | Issue HttpOnly cookie and return CSRF value only after successful validation |
 | GET | `/api/v1/groups/discover` | Public | No session or CSRF |
 | POST | `/api/v1/groups/:groupId/invites` | Bearer session | Cookie session + Origin + CSRF |
 | POST | `/api/v1/invites/accept` | Bearer session | Cookie session + Origin + CSRF |
@@ -41,19 +41,19 @@ The audio turn HTTP handler is also not mounted. Its start, listen, renew, end, 
 
 ## Current CORS behavior observed in server.js
 
-The existing server reflects only exact configured Origin strings, but it does not enable credentialed CORS, does not allow the future CSRF header, and does not reject missing Origin on state-changing requests. Configured origin strings are not currently validated as canonical HTTPS origins. Treat this as a migration blocker: do not simply add credentialed CORS headers without also enforcing the Origin and CSRF checks described below.
+The existing server reflects configured Origin strings for its legacy Bearer flow, but it does not enable credentialed CORS, does not allow the future CSRF header, and does not enforce Origin/CSRF checks on the authenticated state-changing routes. The Eitaa login bootstrap route is now a deliberate exception: it independently rejects missing, duplicate, malformed, non-HTTPS, and untrusted Origin headers before reading the login body. Do not treat that single-route guard as global Origin/CSRF protection. Configured origin strings still need canonical validation as part of the full migration.
 
 ## Eitaa login is a deliberate cookie-authentication exception
 
 `POST /api/v1/auth/eitaa` cannot pass through the normal cookie-session authenticator: a new user has no session cookie or session-bound CSRF value yet. Its safe migration sequence is separate:
 
-1. Apply the same exact HTTPS Origin allowlist at the HTTP boundary (the prepared credentialed-CORS adapter can reject missing, duplicate, malformed, or untrusted Origin before routing).
+1. Enforce the exact HTTPS Origin allowlist before reading the login body. `server/eitaa-bootstrap-origin.js` is now called directly by the live `/api/v1/auth/eitaa` route and rejects missing/duplicate/malformed/untrusted Origin headers. Its unit tests cover those cases. The general credentialed-CORS adapter remains separate and is not mounted.
 2. Validate Eitaa's signed `initData` on the server using the configured Eitaa app token. Never trust a browser-supplied user ID or profile as authentication.
 3. Create the database session only after successful initData validation.
 4. Set the host-only HttpOnly/Secure session cookie and return only the session-bound CSRF value, expiry, and non-secret user profile. Never include the raw session token in JSON.
 5. Do not require a pre-existing session cookie or CSRF header on this login route. All subsequent authenticated state-changing routes must use the normal cookie-session authenticator and CSRF validation.
 
-This exception is not an Origin/CSRF bypass for authenticated routes. It is only the bootstrap path for creating a new authenticated session. Login must be covered by dedicated HTTP integration tests, including untrusted/missing Origin, invalid initData, and confirmation that no raw session token is returned. The current `credentialed-cors-http-adapter.test.js` now checks the bootstrap Origin gate at the adapter boundary (allowed POST continues; missing/untrusted Origin is rejected). This is an adapter unit test only: it does not invoke the live Eitaa login route, create a database session, issue a cookie, or inspect the login JSON response. The existing `auth.test.js` separately covers invalid signatures. A true route-level HTTP test for session creation/cookie issuance/token non-disclosure remains outstanding.
+This exception is not an Origin/CSRF bypass for authenticated routes. It is only the bootstrap path for creating a new authenticated session. Login must be covered by dedicated HTTP integration tests, including untrusted/missing Origin, invalid initData, and confirmation that no raw session token is returned. The `eitaa-bootstrap-origin.test.js` tests the same pure Origin guard now called by the live login route. These are policy unit tests, not a real HTTP server test: they do not create a database session, issue a cookie, or inspect the login JSON response. The existing `auth.test.js` separately covers invalid signatures. A true route-level HTTP test for session creation/cookie issuance/token non-disclosure remains outstanding.
 
 ## Migration invariants
 
