@@ -169,6 +169,25 @@ test("PostgreSQL + real HTTP: credentialed CORS, cookie session, CSRF and logout
     assert.equal(mutation.status, 200);
     assert.equal((await mutation.json()).requiresCsrf, true);
 
+    const logoutWithoutCsrf = await fetch(baseUrl + "/logout", {
+      method: "POST",
+      headers: { Origin: ORIGIN, Cookie: cookiePair }
+    });
+    assert.equal(logoutWithoutCsrf.status, 403);
+    assert.equal((await logoutWithoutCsrf.json()).error, "csrf_token_required");
+    assert.equal(logoutWithoutCsrf.headers.get("set-cookie"), null);
+
+    const logoutFromUntrustedOrigin = await fetch(baseUrl + "/logout", {
+      method: "POST",
+      headers: {
+        Origin: "https://evil.example",
+        Cookie: cookiePair,
+        "X-CSRF-Token": loginBody.csrfToken
+      }
+    });
+    assert.equal(logoutFromUntrustedOrigin.status, 403);
+    assert.equal(logoutFromUntrustedOrigin.headers.get("set-cookie"), null);
+
     const logout = await fetch(baseUrl + "/logout", {
       method: "POST",
       headers: {
