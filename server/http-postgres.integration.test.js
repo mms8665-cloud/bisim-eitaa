@@ -124,6 +124,35 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         "rejected bootstrap requests must not create database sessions");
     });
 
+    await t.test("invalid Eitaa signature is rejected without creating a session", async () => {
+      const before = await pool.query(
+        "SELECT COUNT(*)::int AS count FROM user_sessions WHERE eitaa_user_id = $1",
+        [userId]
+      );
+
+      const tampered = new URLSearchParams(createSignedInitData(user));
+      tampered.set("hash", "0".repeat(64));
+      const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://mms8665-cloud.github.io"
+        },
+        body: JSON.stringify({ initData: tampered.toString() })
+      });
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), {
+        ok: false, error: "invalid_signature"
+      });
+
+      const after = await pool.query(
+        "SELECT COUNT(*)::int AS count FROM user_sessions WHERE eitaa_user_id = $1",
+        [userId]
+      );
+      assert.equal(after.rows[0].count, before.rows[0].count,
+        "invalid Eitaa signatures must not create database sessions");
+    });
+
     await t.test("valid signed Eitaa initData creates a session and forwards a verified invitation start parameter", async () => {
       const inviteStartParam = "I".repeat(43);
       const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
