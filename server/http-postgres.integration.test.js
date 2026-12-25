@@ -91,7 +91,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       const inviteStartParam = "I".repeat(43);
       const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
         body: JSON.stringify({ initData: createSignedInitData(user, inviteStartParam) })
       });
       assert.equal(response.status, 200);
@@ -112,7 +112,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
 
       const repeatLogin = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
         body: JSON.stringify({ initData: createSignedInitData(user) })
       });
       assert.equal(repeatLogin.status, 200);
@@ -227,7 +227,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       try {
         const login = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
           body: JSON.stringify({ initData: createSignedInitData(member) })
         });
         assert.equal(login.status, 200);
@@ -327,7 +327,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
 
       const login = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
         body: JSON.stringify({ initData: createSignedInitData(applicant) })
       });
       assert.equal(login.status, 200);
@@ -443,7 +443,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       try {
         const privateLogin = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
           body: JSON.stringify({ initData: createSignedInitData(privateOwner) })
         });
         assert.equal(privateLogin.status, 200);
@@ -466,7 +466,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
 
         const capacityLogin = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
           body: JSON.stringify({ initData: createSignedInitData(capacityApplicant) })
         });
         assert.equal(capacityLogin.status, 200);
@@ -542,7 +542,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       const loginAccount = async (id, firstName) => {
         const response = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
           body: JSON.stringify({
             initData: createSignedInitData({ id, first_name: firstName })
           })
@@ -871,7 +871,7 @@ test("PostgreSQL HTTP integration: account deletion requires explicit confirmati
 
     const login = await fetch(`${baseUrl}/api/v1/auth/eitaa`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "https://mms8665-cloud.github.io" },
       body: JSON.stringify({ initData: createSignedInitData(user) })
     });
     assert.equal(login.status, 200);
