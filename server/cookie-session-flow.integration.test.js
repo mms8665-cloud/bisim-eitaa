@@ -32,8 +32,15 @@ function createMemoryPool() {
           if (sql.includes("INSERT INTO users")) {
             const [id, firstName, username] = values;
             const isNew = !users.has(id);
-            users.set(id, { id, firstName, username });
+            users.set(id, { id, firstName, username, welcomeMessageStatus: "pending" });
             return { rows: isNew ? [{ eitaa_user_id: id }] : [], rowCount: isNew ? 1 : 0 };
+          }
+          if (sql.includes("SELECT welcome_message_status")) {
+            const user = users.get(values[0]);
+            return {
+              rows: user ? [{ welcome_message_status: user.welcomeMessageStatus }] : [],
+              rowCount: user ? 1 : 0
+            };
           }
           if (sql.includes("INSERT INTO user_sessions")) {
             const [tokenHash, userId] = values;
