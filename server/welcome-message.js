@@ -100,7 +100,7 @@ export async function deliverWelcomeMessage(pool, {
     return { ok: false, error: "welcome_message_delivery_unknown" };
   }
 
-  if (response.ok && result && result.ok === true) {
+  if (result && result.ok === true) {
     try {
       await setDeliveryStatus(pool, user.id, "sent");
       return { ok: true, sent: true };
