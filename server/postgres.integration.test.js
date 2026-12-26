@@ -107,6 +107,98 @@ test("PostgreSQL integration: concurrent membership approvals cannot exceed the 
   }
 });
 
+test("PostgreSQL integration: concurrent invitation acceptance cannot exceed the 20-member group limit", {
+  skip: !enabled
+}, async () => {
+  const pool = await createDatabasePool({
+    databaseUrl: process.env.DATABASE_URL,
+    sslMode: process.env.DATABASE_SSL || "disable"
+  });
+  assert.ok(pool, "PostgreSQL pool should be configured");
+
+  const groupId = randomUUID();
+  const ownerId = `it-invite-capacity-owner-${randomUUID()}`;
+  const fillerIds = Array.from({ length: 18 }, () => `it-invite-capacity-filler-${randomUUID()}`);
+  const inviteeIds = Array.from({ length: 2 }, () => `it-invite-capacity-user-${randomUUID()}`);
+  const allUserIds = [ownerId, ...fillerIds, ...inviteeIds];
+
+  try {
+    await runMigrations(pool);
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) SELECT value, 'Invite capacity concurrency test' FROM unnest($1::text[]) AS value",
+      [allUserIds]
+    );
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
+       VALUES ($1, 'Concurrent invite capacity group', 'factory', 'public', $2, $2)`,
+      [groupId, ownerId]
+    );
+    await pool.query(
+      "INSERT INTO group_memberships (group_id, eitaa_user_id, role, status) VALUES ($1, $2, 'owner', 'active')",
+      [groupId, ownerId]
+    );
+    await pool.query(
+      "INSERT INTO group_memberships (group_id, eitaa_user_id, role, status) SELECT $1, value, 'member', 'active' FROM unnest($2::text[]) AS value",
+      [groupId, fillerIds]
+    );
+
+    const before = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM group_memberships WHERE group_id = $1 AND status = 'active'",
+      [groupId]
+    );
+    assert.equal(before.rows[0].count, 19, "the race must begin with exactly one free member slot");
+
+    const invitations = await Promise.all(inviteeIds.map((inviteeId) =>
+      createGroupInvite(pool, {
+        groupId,
+        authenticatedUser: { id: ownerId },
+        invitedEitaaUserId: inviteeId
+      })
+    ));
+    assert.equal(invitations.length, 2);
+
+    const outcomes = await Promise.allSettled(
+      invitations.map((invitation, index) => acceptGroupInvite(pool, {
+        token: invitation.token,
+        authenticatedUser: { id: inviteeIds[index] }
+      }))
+    );
+
+    const succeeded = outcomes.filter((outcome) => outcome.status === "fulfilled");
+    const failed = outcomes.filter((outcome) => outcome.status === "rejected");
+    assert.equal(succeeded.length, 1, "exactly one concurrent invitation may use the final slot");
+    assert.equal(failed.length, 1, "the other concurrent invitation must be rejected");
+    assert.equal(succeeded[0].value.joined, true);
+    assert.ok(
+      failed[0].reason instanceof GroupInviteError &&
+      failed[0].reason.code === "group_full",
+      "the losing invitation must fail with group_full"
+    );
+
+    const after = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM group_memberships WHERE group_id = $1 AND status = 'active'",
+      [groupId]
+    );
+    assert.equal(after.rows[0].count, 20, "concurrent invitation acceptance must never exceed 20 active members");
+
+    const inviteStates = await pool.query(
+      "SELECT invited_eitaa_user_id, used_at FROM group_invites WHERE group_id = $1 ORDER BY invited_eitaa_user_id",
+      [groupId]
+    );
+    assert.equal(inviteStates.rowCount, 2);
+    const usedCount = inviteStates.rows.filter((row) => row.used_at !== null).length;
+    assert.equal(usedCount, 1, "only the successful invitation may be consumed");
+  } finally {
+    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query(
+      "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
+      [allUserIds]
+    ).catch(() => {});
+    await pool.end();
+  }
+});
+
+
 test("PostgreSQL integration: migrations and leaving a group", { skip: !enabled }, async () => {
   const pool = await createDatabasePool({
     databaseUrl: process.env.DATABASE_URL,
