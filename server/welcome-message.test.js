@@ -105,6 +105,31 @@ test("an explicit Eitaa rejection returns the account to pending for a user retr
   assert.equal(state.getStatus(), "pending");
 });
 
+test("a contradictory HTTP failure with a success-shaped body is treated as ambiguous", async () => {
+  const state = makePool();
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return {
+      ok: false,
+      status: 502,
+      json: async () => ({ ok: true, result: "success" })
+    };
+  };
+
+  const first = await deliverWelcomeMessage(state.pool, {
+    user, appToken: "private-test-token", fetchImpl
+  });
+  assert.deepEqual(first, { ok: false, error: "welcome_message_delivery_unknown" });
+  assert.equal(state.getStatus(), "unknown");
+
+  const second = await deliverWelcomeMessage(state.pool, {
+    user, appToken: "private-test-token", fetchImpl
+  });
+  assert.deepEqual(second, { ok: false, error: "welcome_message_delivery_unknown" });
+  assert.equal(calls, 1);
+});
+
 test("an ambiguous network outcome is not retried automatically", async () => {
   const state = makePool();
   let calls = 0;
