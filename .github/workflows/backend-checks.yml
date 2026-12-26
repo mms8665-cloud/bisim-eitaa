@@ -68,6 +68,8 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - name: Install backend dependencies
         run: npm ci --no-audit --no-fund
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
       - name: Check frontend JavaScript syntax
         run: node --check ../app.js
       - name: Check server syntax
