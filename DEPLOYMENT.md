@@ -7,7 +7,7 @@ This repository contains a Node.js API and a static frontend. GitHub Pages hosts
 Configure these in the hosting provider's secret/environment settings. Do not commit real values:
 
 - `PORT`: optional; defaults to `3000`.
-- `EITAA_APP_TOKEN`: required for Eitaa initData authentication. Keep it secret.
+- `EITAA_APP_TOKEN`: the secret Eitaa program token. It is used both to validate signed `initData` and to call the official program-message endpoint `https://eitaayar.ir/api/app/sendMessage` for the one-time welcome message. Keep it secret; never expose it in frontend code or logs.
 - `DATABASE_URL`: required PostgreSQL connection string.
 - `DATABASE_SSL`: defaults to `require`. Keep TLS certificate verification enabled for hosted databases.
 - `ALLOWED_ORIGINS`: comma-separated exact browser origins. Defaults to `https://mms8665-cloud.github.io`. Do not add broad wildcards.
@@ -59,6 +59,7 @@ The API does not start an in-process cleanup timer. Configure the hosting provid
 3. Run migrations once and verify `/health/ready`.
 4. Verify `/api/v1/status` reports authentication and database as configured.
 5. Set `window.BISIM_API_BASE` in the frontend to the HTTPS API origin, then test login and invitation flows inside the Eitaa Android app.
+6. Configure the Eitaa program token and verify first-login welcome delivery only after the user explicitly grants write access. The program-message API returns success only when its JSON response has `ok: true`; respect the program's message quota.
 
 Realtime audio is not implemented yet. Passing the container build and backend tests does not mean the production API is deployed or that live voice is available.
 
