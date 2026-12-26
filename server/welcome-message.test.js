@@ -67,6 +67,30 @@ test("sends a first-login welcome message and records success exactly once", asy
   assert.equal(calls, 1);
 });
 
+test("a non-success HTTP response is ambiguous even if its body claims success", async () => {
+  const state = makePool();
+  let calls = 0;
+  const result = await deliverWelcomeMessage(state.pool, {
+    user,
+    appToken: "private-test-token",
+    fetchImpl: async () => {
+      calls += 1;
+      return {
+        ok: false,
+        status: 502,
+        json: async () => ({ ok: true, result: "success" })
+      };
+    }
+  });
+
+  assert.deepEqual(result, {
+    ok: false,
+    error: "welcome_message_delivery_unknown"
+  });
+  assert.equal(state.getStatus(), "unknown");
+  assert.equal(calls, 1);
+});
+
 test("an explicit Eitaa rejection returns the account to pending for a user retry", async () => {
   const state = makePool();
   const result = await deliverWelcomeMessage(state.pool, {
