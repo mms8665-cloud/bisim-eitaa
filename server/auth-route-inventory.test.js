@@ -118,6 +118,7 @@ test("every private HTTP method is explicitly classified in the cookie migration
     ["GET", "/api/v1/groups/mine", "Cookie session; no CSRF"],
     ["POST", "/api/v1/groups", "Cookie session + Origin + CSRF"],
     ["POST", "/api/v1/me/delete", "Cookie session + Origin + CSRF"],
+    ["POST", "/api/v1/me/welcome-message", "Cookie session + Origin + CSRF"],
     ["GET", "/api/v1/me", "Cookie session; no CSRF"],
     ["POST", "/api/v1/auth/logout", "Cookie session + Origin + CSRF"]
   ];
