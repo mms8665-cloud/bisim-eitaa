@@ -10,7 +10,7 @@ Node.js HTTP API for Eitaa Mini App authentication, persistent sessions, groups,
 ## Run locally
 
 ```sh
-npm install
+npm ci
 npm run check
 npm test
 npm run migrate
