@@ -28,7 +28,8 @@ test("write permission is requested only after an explicit user click", () => {
   assert.match(app, /writeAccessButton\.addEventListener\("click", requestEitaaWriteAccess\)/);
   assert.match(app, /webApp\.requestWriteAccess\(granted =>/);
   assert.match(app, /writeAccessRequested/);
-  assert.match(app, /این اجازه به‌تنهایی پیام خوشامدگویی ارسال نمی‌کند/);
+  assert.match(app, /void sendEitaaWelcomeMessage\(\)/);
+  assert.match(app, /apiRequest\("\/api\/v1\/me\/welcome-message"/);
 });
 
 test("SDK theme, viewport and safe-area events are handled", () => {
