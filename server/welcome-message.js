@@ -106,7 +106,7 @@ export async function deliverWelcomeMessage(pool, {
     return { ok: false, error: "welcome_message_delivery_unknown" };
   }
 
-  if (result && result.ok === true) {
+  if (response.ok === true && result && result.ok === true) {
     try {
       await setDeliveryStatus(pool, user.id, "sent");
       return { ok: true, sent: true };
@@ -114,6 +114,14 @@ export async function deliverWelcomeMessage(pool, {
       // The message was accepted remotely. Do not retry and risk a duplicate.
       return { ok: false, error: "welcome_message_delivery_unknown" };
     }
+  }
+
+  // Only an explicit provider rejection is safe to retry. A contradictory
+  // HTTP status/body or an unrecognized response may mean the message was
+  // accepted remotely, so keep the account locked against duplicate sends.
+  if (!result || result.ok !== false) {
+    try { await setDeliveryStatus(pool, user.id, "unknown"); } catch {}
+    return { ok: false, error: "welcome_message_delivery_unknown" };
   }
 
   try {
