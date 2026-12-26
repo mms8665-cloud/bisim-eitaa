@@ -95,3 +95,8 @@ button {
 button.secondary { background: var(--eitaa-secondary); color: #ffffff; }
 button.danger-button { background: var(--eitaa-danger); color: #ffffff; }
 .danger-zone { border-color: var(--eitaa-danger); }
+
+.danger-zone { background: var(--eitaa-surface); }
+.danger-zone h3 { color: var(--eitaa-danger); }
+.status { background: var(--eitaa-button); color: var(--eitaa-button-text); }
+.token-result { background: var(--eitaa-surface); border: 1px solid var(--eitaa-border); }
