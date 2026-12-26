@@ -3,8 +3,8 @@ FROM node:24-bookworm-slim
 ENV NODE_ENV=production
 WORKDIR /app
 
-COPY server/package.json ./package.json
-RUN npm install --omit=dev --no-package-lock
+COPY server/package.json server/package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 
 COPY server/ ./
 
