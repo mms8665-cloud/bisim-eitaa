@@ -1307,12 +1307,16 @@
       sessionToken = result.session.token;
       welcomeMessage.hidden = result.isNewUser !== true &&
         result.welcomeMessageStatus !== "pending" &&
-        result.welcomeMessageStatus !== "unknown";
+        result.welcomeMessageStatus !== "unknown" &&
+        result.welcomeMessageStatus !== "sending";
       writeAccessButton.hidden = result.welcomeMessageStatus !== "pending";
       writeAccessButton.disabled = false;
-      setMessage(writeAccessMessage, result.welcomeMessageStatus === "unknown"
-        ? "نتیجه تلاش قبلی برای ارسال پیام مشخص نیست؛ برای جلوگیری از پیام تکراری امکان تلاش مجدد خودکار وجود ندارد."
-        : "");
+      setMessage(writeAccessMessage,
+        result.welcomeMessageStatus === "unknown"
+          ? "نتیجه تلاش قبلی برای ارسال پیام مشخص نیست؛ برای جلوگیری از پیام تکراری امکان تلاش مجدد خودکار وجود ندارد."
+          : result.welcomeMessageStatus === "sending"
+            ? "درخواست ارسال قبلی هنوز تعیین تکلیف نشده است؛ ارسال دوباره خودکار انجام نمی‌شود."
+            : "");
       currentEitaaUserId = String(result.user.id);
       currentAccountId.textContent = currentEitaaUserId;
       setAuthenticatedToolsVisible(true);
