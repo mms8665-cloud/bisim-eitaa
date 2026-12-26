@@ -1,5 +1,6 @@
 import http from "node:http";
 import { validateEitaaInitData } from "./auth.js";
+import { deliverWelcomeMessage } from "./welcome-message.js";
 import { evaluateEitaaBootstrapOrigin } from "./eitaa-bootstrap-origin.js";
 import { checkDatabase, createDatabasePool } from "./database.js";
 import { createSessionInDatabase, findSessionUser, getBearerToken, revokeSession } from "./sessions-repository.js";
@@ -146,6 +147,45 @@ const server = http.createServer(async (request, response) => {
   }
 
   const requestPath = (request.url || "/").split("?")[0];
+
+  if (requestPath === "/api/v1/me/welcome-message") {
+    if (request.method !== "POST") {
+      return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
+    }
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) {
+      return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    }
+
+    let user;
+    try {
+      user = await findSessionUser(databasePool, token);
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "session_lookup_failed" });
+    }
+    if (!user) {
+      return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    }
+
+    try {
+      const result = await deliverWelcomeMessage(databasePool, {
+        user,
+        appToken: EITAA_APP_TOKEN
+      });
+      if (result.ok) return sendJson(response, 200, { ok: true, ...result });
+
+      const status = result.error === "welcome_message_not_configured" ||
+        result.error === "database_not_configured" ? 503 :
+        result.error === "welcome_message_in_progress" ||
+        result.error === "welcome_message_not_eligible" ? 409 :
+        result.error === "account_not_found" ? 404 :
+        502;
+      return sendJson(response, status, { ok: false, error: result.error });
+    } catch {
+      return sendJson(response, 503, { ok: false, error: "welcome_message_failed" });
+    }
+  }
 
   if (requestPath === "/api/v1/groups/discover") {
     if (request.method !== "GET") {
