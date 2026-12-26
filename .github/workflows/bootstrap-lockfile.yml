@@ -1,0 +1,71 @@
+name: Bootstrap backend lockfile
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/bootstrap-lockfile.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  generate-and-verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bisim_eitaa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bisim_eitaa_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/bisim_eitaa_test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Generate lockfile from declared dependencies
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify clean reproducible dependency installation
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check frontend JavaScript syntax
+        run: node --check ../app.js
+      - name: Check server syntax
+        run: npm run check
+      - name: Run backend and PostgreSQL integration tests
+        run: npm test
+      - name: Validate Docker Compose configuration
+        working-directory: .
+        run: |
+          cp server/.env.example server/.env
+          trap 'rm -f server/.env' EXIT
+          docker compose config --quiet
+      - name: Build production API container
+        working-directory: .
+        run: docker build --tag bisim-eitaa-api:lockfile-check .
+      - name: Commit verified lockfile
+        working-directory: .
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- server/package-lock.json; then
+            echo "Lockfile is already current."
+          else
+            git add server/package-lock.json
+            git commit -m "Add verified backend dependency lockfile"
+            git push origin HEAD:main
+          fi
