@@ -581,7 +581,7 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
       const privateOwnerId = createTestEitaaUserId();
       const capacityApplicantId = createTestEitaaUserId();
       let privateGroupId;
-      let capacityLimitChanged = false;
+      const capacityFillerIds = [];
       const privateOwner = {
         id: privateOwnerId,
         first_name: "Private Owner",
@@ -642,12 +642,24 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         assert.equal(capacityRequest.status, 201);
         const capacityRequestId = (await capacityRequest.json()).request.id;
 
-        const limitUpdate = await pool.query(
-          "UPDATE groups SET max_members = 1 WHERE id = $1",
+        const activeMemberCount = await pool.query(
+          "SELECT COUNT(*)::int AS count FROM group_memberships WHERE group_id = $1 AND status = 'active'",
           [groupId]
         );
-        assert.equal(limitUpdate.rowCount, 1);
-        capacityLimitChanged = true;
+        const additionalMembersNeeded = 20 - activeMemberCount.rows[0].count;
+        assert.ok(additionalMembersNeeded > 0, "test group should have room for the pending approval");
+
+        for (let index = 0; index < additionalMembersNeeded; index += 1) {
+          capacityFillerIds.push(createTestEitaaUserId());
+        }
+        await pool.query(
+          "INSERT INTO users (eitaa_user_id, first_name) SELECT value, 'Capacity filler' FROM unnest($1::text[]) AS value",
+          [capacityFillerIds]
+        );
+        await pool.query(
+          "INSERT INTO group_memberships (group_id, eitaa_user_id, role, status) SELECT $1, value, 'member', 'active' FROM unnest($2::text[]) AS value",
+          [groupId, capacityFillerIds]
+        );
 
         const fullApproval = await fetch(
           `${baseUrl}/api/v1/groups/${groupId}/requests/${capacityRequestId}/decision`,
@@ -672,8 +684,12 @@ test("PostgreSQL HTTP integration: Eitaa login, sessions, and group lifecycle", 
         );
         assert.equal(stillPending.rows[0]?.status, "pending");
       } finally {
-        if (capacityLimitChanged) {
-          await pool.query("UPDATE groups SET max_members = 20 WHERE id = $1", [groupId]);
+        if (capacityFillerIds.length > 0) {
+          await pool.query(
+            "DELETE FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = ANY($2::text[])",
+            [groupId, capacityFillerIds]
+          );
+          await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [capacityFillerIds]);
         }
         if (privateGroupId) {
           await pool.query("DELETE FROM groups WHERE id = $1", [privateGroupId]);
