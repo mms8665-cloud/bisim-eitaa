@@ -45,7 +45,7 @@ const documentedRoutes = [
   "/api/v1/groups/:groupId/banned-members",
   "/api/v1/groups/:groupId/members/:memberId/action",
   "/api/v1/groups/:groupId/members", "/api/v1/groups/mine",
-  "/api/v1/groups", "/api/v1/me/delete", "/api/v1/me",
+  "/api/v1/groups", "/api/v1/me/delete", "/api/v1/me/welcome-message", "/api/v1/me",
   "/api/v1/auth/logout"
 ];
 
@@ -140,7 +140,7 @@ test("legacy private-route authentication coverage remains complete until cookie
   const sessionLookups = [...server.matchAll(/findSessionUser\(databasePool,\s*token\)/g)].length;
   const logoutRevocations = [...server.matchAll(/revokeSession\(databasePool,\s*token\)/g)].length;
 
-  // There are 14 private route handlers: 13 resolve a user and logout
+  // There are 15 private route handlers: 14 resolve a user and logout
   // intentionally revokes the presented session directly for idempotency.
   assert.equal(bearerReads, 15, "Every private route must retain an explicit auth check.");
   assert.equal(sessionLookups, 14, "Every private route except logout must resolve its user.");
