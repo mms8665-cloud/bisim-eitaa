@@ -139,6 +139,7 @@ const server = http.createServer(async (request, response) => {
         user: result.user,
         startParam: result.startParam,
         isNewUser: session.isNewUser,
+        welcomeMessageStatus: session.welcomeMessageStatus,
         session: { token: session.token, expiresAt: session.expiresAt, expiresIn: session.expiresIn }
       });
     } catch {
