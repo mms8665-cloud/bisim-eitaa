@@ -63,6 +63,8 @@
   const loadMoreBannedMembersButton = document.getElementById("load-more-banned-members-button");
 
   const webApp = window.Eitaa && window.Eitaa.WebApp;
+  const writeAccessButton = document.getElementById("request-write-access-button");
+  const writeAccessMessage = document.getElementById("write-access-message");
   const apiBase = (window.BISIM_API_BASE || "").replace(/\/$/, "");
 
   // Session tokens remain in memory only. They are never placed in URLs,
@@ -87,6 +89,105 @@
 
   function setMessage(element, message) {
     element.textContent = message || "";
+  }
+
+  function isEitaaColor(value) {
+    return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+  }
+
+  function applyEitaaTheme() {
+    if (!webApp) return;
+    const root = document.documentElement;
+    const scheme = webApp.colorScheme;
+    if (scheme === "light" || scheme === "dark") {
+      root.dataset.eitaaTheme = scheme;
+    } else {
+      delete root.dataset.eitaaTheme;
+    }
+
+    const params = webApp.themeParams || {};
+    const colors = {
+      "--eitaa-page-bg": params.bg_color,
+      "--eitaa-text": params.text_color,
+      "--eitaa-hint": params.hint_color,
+      "--eitaa-surface": params.section_bg_color || params.secondary_bg_color,
+      "--eitaa-border": params.section_separator_color,
+      "--eitaa-button": params.button_color,
+      "--eitaa-button-text": params.button_text_color,
+      "--eitaa-secondary": params.secondary_bg_color,
+      "--eitaa-danger": params.destructive_text_color
+    };
+    for (const [property, value] of Object.entries(colors)) {
+      if (isEitaaColor(value)) root.style.setProperty(property, value);
+    }
+  }
+
+  function applyEitaaInsets() {
+    if (!webApp) return;
+    const root = document.documentElement;
+    const sides = ["top", "right", "bottom", "left"];
+    const sources = [
+      [webApp.safeAreaInset, "--tg-safe-area-inset-"],
+      [webApp.contentSafeAreaInset, "--tg-content-safe-area-inset-"]
+    ];
+    for (const [insets, prefix] of sources) {
+      if (!insets || typeof insets !== "object") continue;
+      for (const side of sides) {
+        const value = Number(insets[side]);
+        if (Number.isFinite(value) && value >= 0) {
+          root.style.setProperty(prefix + side, value + "px");
+        }
+      }
+    }
+  }
+
+  function applyEitaaViewport() {
+    if (!webApp) return;
+    const height = Number(webApp.viewportHeight);
+    if (Number.isFinite(height) && height > 0) {
+      document.documentElement.style.setProperty("--eitaa-viewport-height", height + "px");
+    }
+  }
+
+  function setupEitaaEvents() {
+    if (!webApp || typeof webApp.onEvent !== "function") return;
+    webApp.onEvent("themeChanged", applyEitaaTheme);
+    webApp.onEvent("safeAreaChanged", applyEitaaInsets);
+    webApp.onEvent("contentSafeAreaChanged", applyEitaaInsets);
+    webApp.onEvent("viewportChanged", applyEitaaViewport);
+    webApp.onEvent("writeAccessRequested", event => {
+      if (event && event.status === "allowed") {
+        writeAccessButton.hidden = true;
+        setMessage(writeAccessMessage,
+          "اجازه ارسال پیام داده شد. این اجازه به‌تنهایی پیام خوشامدگویی ارسال نمی‌کند.");
+      } else if (event && event.status === "cancelled") {
+        setMessage(writeAccessMessage, "درخواست اجازه ارسال پیام لغو شد؛ استفاده از برنامک همچنان ممکن است.");
+      }
+    });
+  }
+
+  function requestEitaaWriteAccess() {
+    if (!webApp || typeof webApp.requestWriteAccess !== "function") {
+      setMessage(writeAccessMessage, "درخواست این مجوز در نسخه فعلی ایتا در دسترس نیست.");
+      return;
+    }
+    writeAccessButton.disabled = true;
+    setMessage(writeAccessMessage, "در انتظار پاسخ ایتا…");
+    try {
+      webApp.requestWriteAccess(granted => {
+        writeAccessButton.disabled = false;
+        if (granted === true) {
+          writeAccessButton.hidden = true;
+          setMessage(writeAccessMessage,
+            "اجازه ارسال پیام داده شد. ارسال پیام خوشامدگویی به اتصال مجاز سرور و سرویس پیام‌رسان نیاز دارد.");
+        } else {
+          setMessage(writeAccessMessage, "اجازه ارسال پیام داده نشد؛ می‌توانید بدون این مجوز از برنامک استفاده کنید.");
+        }
+      });
+    } catch {
+      writeAccessButton.disabled = false;
+      setMessage(writeAccessMessage, "درخواست مجوز از ایتا انجام نشد؛ بعداً دوباره تلاش کنید.");
+    }
   }
 
   function enableGroupForm(enabled) {
@@ -1113,11 +1214,16 @@
       return;
     }
 
-    if (typeof webApp.ready === "function") webApp.ready();
-    if (typeof webApp.expand === "function") webApp.expand();
+    setupEitaaEvents();
+    applyEitaaTheme();
+    applyEitaaInsets();
+    applyEitaaViewport();
+
+    if (typeof webApp.expand === "function") {
+      try { webApp.expand(); } catch { /* Older clients may not support expand. */ }
+    }
 
     // This is the root screen; keep the native BackButton hidden here.
-    // A visible BackButton must only be enabled when a real in-app subview exists.
     try {
       const backButton = webApp.BackButton;
       if (backButton && typeof backButton.hide === "function") backButton.hide();
@@ -1125,20 +1231,20 @@
       // Older Eitaa clients may not expose BackButton.
     }
 
-    const initData = typeof webApp.initData === "string" ? webApp.initData : "";
-    if (!initData) {
-      show("اطلاعات ورود دریافت نشد", "برنامک را از مسیر رسمی داخل ایتا باز کنید و دوباره امتحان کنید.");
-      return;
-    }
-
-    if (!apiBase) {
-      show("اتصال سرور هنوز تنظیم نشده", "رابط برنامک آماده است؛ پس از ثبت نشانی سرور و راه‌اندازی پایگاه داده، ورود و عضویت فعال می‌شود.");
-      setMessage(formMessage, "برای ایجاد گروه، پذیرش دعوت یا درخواست عضویت هنوز اتصال سرور لازم است.");
-      return;
-    }
-
-    show("در حال بررسی ورود…", "اطلاعات امضاشده برای اعتبارسنجی به سرور ارسال می‌شود.");
     try {
+      const initData = typeof webApp.initData === "string" ? webApp.initData : "";
+      if (!initData) {
+        show("اطلاعات ورود دریافت نشد", "برنامک را از مسیر رسمی داخل ایتا باز کنید و دوباره امتحان کنید.");
+        return;
+      }
+
+      if (!apiBase) {
+        show("اتصال سرور هنوز تنظیم نشده", "رابط برنامک آماده است؛ پس از ثبت نشانی سرور و راه‌اندازی پایگاه داده، ورود و عضویت فعال می‌شود.");
+        setMessage(formMessage, "برای ایجاد گروه، پذیرش دعوت یا درخواست عضویت هنوز اتصال سرور لازم است.");
+        return;
+      }
+
+      show("در حال بررسی ورود…", "اطلاعات امضاشده برای اعتبارسنجی به سرور ارسال می‌شود.");
       const response = await fetch(apiBase + "/api/v1/auth/eitaa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1162,6 +1268,9 @@
 
       sessionToken = result.session.token;
       welcomeMessage.hidden = result.isNewUser !== true;
+      writeAccessButton.hidden = result.isNewUser !== true;
+      writeAccessButton.disabled = false;
+      setMessage(writeAccessMessage, "");
       currentEitaaUserId = String(result.user.id);
       currentAccountId.textContent = currentEitaaUserId;
       setAuthenticatedToolsVisible(true);
@@ -1176,9 +1285,15 @@
     } catch {
       show("سرور در دسترس نیست", "اتصال به سرور برقرار نشد. پس از راه‌اندازی میزبان دوباره تلاش کنید.");
       setMessage(formMessage, "امکانات گروه تا برقراری اتصال سرور غیرفعال هستند.");
+    } finally {
+      // Tell Eitaa the initial authentication and essential UI preparation are complete.
+      if (typeof webApp.ready === "function") {
+        try { webApp.ready(); } catch { /* Do not break the mini-app if an older client rejects it. */ }
+      }
     }
   }
 
+  writeAccessButton.addEventListener("click", requestEitaaWriteAccess);
   document.getElementById("logout-button").addEventListener("click", logout);
   confirmAccountDeletion.addEventListener("change", () => {
     deleteAccountButton.disabled = !sessionToken || !confirmAccountDeletion.checked;
