@@ -101,6 +101,7 @@
     const scheme = webApp.colorScheme;
     if (scheme === "light" || scheme === "dark") {
       root.dataset.eitaaTheme = scheme;
+      root.style.colorScheme = scheme;
     } else {
       delete root.dataset.eitaaTheme;
     }
@@ -147,6 +148,14 @@
     if (Number.isFinite(height) && height > 0) {
       document.documentElement.style.setProperty("--eitaa-viewport-height", height + "px");
     }
+  }
+
+  let eitaaReadyNotified = false;
+
+  function notifyEitaaReady() {
+    if (eitaaReadyNotified || !webApp || typeof webApp.ready !== "function") return;
+    eitaaReadyNotified = true;
+    try { webApp.ready(); } catch { /* Older Eitaa clients may reject ready(). */ }
   }
 
   function setupEitaaEvents() {
@@ -1269,6 +1278,10 @@
       // Older Eitaa clients may not expose BackButton.
     }
 
+    // The essential DOM is already present; do not keep Eitaa's loader visible
+    // while waiting for the network or backend authentication.
+    notifyEitaaReady();
+
     try {
       const initData = typeof webApp.initData === "string" ? webApp.initData : "";
       if (!initData) {
@@ -1331,11 +1344,6 @@
     } catch {
       show("سرور در دسترس نیست", "اتصال به سرور برقرار نشد. پس از راه‌اندازی میزبان دوباره تلاش کنید.");
       setMessage(formMessage, "امکانات گروه تا برقراری اتصال سرور غیرفعال هستند.");
-    } finally {
-      // Tell Eitaa the initial authentication and essential UI preparation are complete.
-      if (typeof webApp.ready === "function") {
-        try { webApp.ready(); } catch { /* Do not break the mini-app if an older client rejects it. */ }
-      }
     }
   }
 
