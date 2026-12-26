@@ -29,6 +29,7 @@ const expectedExactRoutes = [
   "/api/v1/groups/mine",
   "/api/v1/groups",
   "/api/v1/me/delete",
+  "/api/v1/me/welcome-message",
   "/api/v1/me",
   "/api/v1/auth/logout",
   "/api/v1/invites/accept"
@@ -75,7 +76,8 @@ test("every frontend state-changing API call site is represented in the route in
     ["/api/v1/invites/accept", "POST"],
     ["/api/v1/groups/", "POST"], // member actions, invite creation, leave, requests, decisions
     ["/api/v1/auth/logout", "POST"],
-    ["/api/v1/me/delete", "POST"]
+    ["/api/v1/me/delete", "POST"],
+    ["/api/v1/me/welcome-message", "POST"]
   ];
 
   for (const [path, method] of expectedClientCalls) {
@@ -88,7 +90,7 @@ test("every frontend state-changing API call site is represented in the route in
     "/api/v1/groups/:groupId/requests/:requestId/decision",
     "/api/v1/groups/:groupId/requests", "/api/v1/groups/:groupId/leave",
     "/api/v1/groups/:groupId/members/:memberId/action",
-    "/api/v1/me/delete", "/api/v1/auth/logout"
+    "/api/v1/me/delete", "/api/v1/me/welcome-message", "/api/v1/auth/logout"
   ];
   for (const route of mutatingInventoryRoutes) {
     assert.ok(inventory.includes(`| POST | \`${route}\` |`),
@@ -130,7 +132,7 @@ test("every private HTTP method is explicitly classified in the cookie migration
     assert.ok(row.includes("Bearer session"), `Current access changed unexpectedly: ${method} ${route}`);
     assert.ok(row.includes(requirement), `Incorrect cookie requirement: ${method} ${route}`);
   }
-  assert.equal(expected.length, 15, "The private route/method matrix must remain complete.");
+  assert.equal(expected.length, 16, "The private route/method matrix must remain complete.");
 });
 
 test("legacy private-route authentication coverage remains complete until cookie migration", () => {
@@ -140,8 +142,8 @@ test("legacy private-route authentication coverage remains complete until cookie
 
   // There are 14 private route handlers: 13 resolve a user and logout
   // intentionally revokes the presented session directly for idempotency.
-  assert.equal(bearerReads, 14, "Every private route must retain an explicit auth check.");
-  assert.equal(sessionLookups, 13, "Every private route except logout must resolve its user.");
+  assert.equal(bearerReads, 15, "Every private route must retain an explicit auth check.");
+  assert.equal(sessionLookups, 14, "Every private route except logout must resolve its user.");
   assert.equal(logoutRevocations, 1, "Logout must revoke the presented session.");
 
   const logoutBlock = server.match(/if \(request\.url === "\/api\/v1\/auth\/logout"[\s\S]*?\n  }/);
@@ -160,6 +162,7 @@ test("cookie migration inventory marks every mutation for Origin and CSRF protec
     "/api/v1/groups/:groupId/members/:memberId/action",
     "/api/v1/groups",
     "/api/v1/me/delete",
+    "/api/v1/me/welcome-message",
     "/api/v1/auth/logout"
   ];
 
