@@ -157,10 +157,12 @@
     webApp.onEvent("viewportChanged", applyEitaaViewport);
     webApp.onEvent("writeAccessRequested", event => {
       if (event && event.status === "allowed") {
+        writeAccessButton.disabled = false;
         writeAccessButton.hidden = true;
         setMessage(writeAccessMessage,
           "اجازه ارسال پیام داده شد. این اجازه به‌تنهایی پیام خوشامدگویی ارسال نمی‌کند.");
       } else if (event && event.status === "cancelled") {
+        writeAccessButton.disabled = false;
         setMessage(writeAccessMessage, "درخواست اجازه ارسال پیام لغو شد؛ استفاده از برنامک همچنان ممکن است.");
       }
     });
