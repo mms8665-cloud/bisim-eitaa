@@ -157,15 +157,52 @@
     webApp.onEvent("viewportChanged", applyEitaaViewport);
     webApp.onEvent("writeAccessRequested", event => {
       if (event && event.status === "allowed") {
-        writeAccessButton.disabled = false;
-        writeAccessButton.hidden = true;
-        setMessage(writeAccessMessage,
-          "اجازه ارسال پیام داده شد. این اجازه به‌تنهایی پیام خوشامدگویی ارسال نمی‌کند.");
+        writeAccessButton.disabled = true;
+        setMessage(writeAccessMessage, "اجازه ارسال پیام دریافت شد؛ در حال ارسال پیام خوشامدگویی…");
       } else if (event && event.status === "cancelled") {
         writeAccessButton.disabled = false;
         setMessage(writeAccessMessage, "درخواست اجازه ارسال پیام لغو شد؛ استفاده از برنامک همچنان ممکن است.");
       }
     });
+  }
+
+  async function sendEitaaWelcomeMessage() {
+    setMessage(writeAccessMessage, "اجازه ارسال پیام دریافت شد؛ در حال ارسال پیام خوشامدگویی…");
+    try {
+      const { response, result } = await apiRequest("/api/v1/me/welcome-message", {
+        method: "POST"
+      });
+      if (response.ok && result.sent === true) {
+        writeAccessButton.hidden = true;
+        setMessage(writeAccessMessage, "پیام خوشامدگویی با موفقیت در ایتا ارسال شد.");
+        return;
+      }
+      if (response.ok && result.alreadySent === true) {
+        writeAccessButton.hidden = true;
+        setMessage(writeAccessMessage, "پیام خوشامدگویی قبلاً برای این حساب ارسال شده است.");
+        return;
+      }
+      if (result.error === "welcome_message_rejected") {
+        writeAccessButton.disabled = false;
+        setMessage(writeAccessMessage, "ایتا ارسال پیام را نپذیرفت. پس از بررسی دسترسی، می‌توانید دوباره تلاش کنید.");
+      } else if (result.error === "welcome_message_delivery_unknown") {
+        writeAccessButton.disabled = true;
+        writeAccessButton.hidden = true;
+        setMessage(writeAccessMessage, "نتیجه ارسال از ایتا تأیید نشد؛ برای جلوگیری از ارسال تکراری، تلاش خودکار متوقف شد.");
+      } else if (result.error === "welcome_message_in_progress") {
+        writeAccessButton.disabled = true;
+        setMessage(writeAccessMessage, "درخواست ارسال پیام در حال پردازش است.");
+      } else if (result.error === "welcome_message_not_eligible") {
+        writeAccessButton.hidden = true;
+        setMessage(writeAccessMessage, "ارسال پیام خوشامدگویی فقط برای ثبت‌نام اولیه فعال است.");
+      } else {
+        writeAccessButton.disabled = false;
+        setMessage(writeAccessMessage, "ارسال پیام انجام نشد؛ اتصال سرور را بررسی کنید و دوباره تلاش کنید.");
+      }
+    } catch {
+      writeAccessButton.disabled = false;
+      setMessage(writeAccessMessage, "ارتباط با سرور برقرار نشد؛ بعداً دوباره تلاش کنید.");
+    }
   }
 
   function requestEitaaWriteAccess() {
@@ -1270,9 +1307,11 @@
 
       sessionToken = result.session.token;
       welcomeMessage.hidden = result.isNewUser !== true;
-      writeAccessButton.hidden = result.isNewUser !== true;
+      writeAccessButton.hidden = result.welcomeMessageStatus !== "pending";
       writeAccessButton.disabled = false;
-      setMessage(writeAccessMessage, "");
+      setMessage(writeAccessMessage, result.welcomeMessageStatus === "unknown"
+        ? "نتیجه تلاش قبلی برای ارسال پیام مشخص نیست؛ برای جلوگیری از پیام تکراری امکان تلاش مجدد خودکار وجود ندارد."
+        : "");
       currentEitaaUserId = String(result.user.id);
       currentAccountId.textContent = currentEitaaUserId;
       setAuthenticatedToolsVisible(true);
