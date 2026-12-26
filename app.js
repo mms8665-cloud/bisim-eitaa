@@ -216,9 +216,8 @@
       webApp.requestWriteAccess(granted => {
         writeAccessButton.disabled = false;
         if (granted === true) {
-          writeAccessButton.hidden = true;
-          setMessage(writeAccessMessage,
-            "اجازه ارسال پیام داده شد. ارسال پیام خوشامدگویی به اتصال مجاز سرور و سرویس پیام‌رسان نیاز دارد.");
+          writeAccessButton.disabled = true;
+          void sendEitaaWelcomeMessage();
         } else {
           setMessage(writeAccessMessage, "اجازه ارسال پیام داده نشد؛ می‌توانید بدون این مجوز از برنامک استفاده کنید.");
         }
@@ -1306,7 +1305,9 @@
       }
 
       sessionToken = result.session.token;
-      welcomeMessage.hidden = result.isNewUser !== true;
+      welcomeMessage.hidden = result.isNewUser !== true &&
+        result.welcomeMessageStatus !== "pending" &&
+        result.welcomeMessageStatus !== "unknown";
       writeAccessButton.hidden = result.welcomeMessageStatus !== "pending";
       writeAccessButton.disabled = false;
       setMessage(writeAccessMessage, result.welcomeMessageStatus === "unknown"
