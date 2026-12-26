@@ -92,6 +92,12 @@ export async function deliverWelcomeMessage(pool, {
       }),
       signal: AbortSignal.timeout(10_000)
     });
+    if (!response || response.ok !== true) {
+      // A non-success HTTP response is not proof that the remote service rejected
+      // the message. Do not retry automatically or trust a success-shaped body.
+      try { await setDeliveryStatus(pool, user.id, "unknown"); } catch {}
+      return { ok: false, error: "welcome_message_delivery_unknown" };
+    }
     result = await response.json();
   } catch {
     // The remote service may have accepted the message before the connection failed.
