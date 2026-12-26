@@ -20,7 +20,11 @@ test("Eitaa ready is deferred until authentication preparation finishes", () => 
   assert.ok(start >= 0 && end > start);
   const authenticate = app.slice(start, end);
   assert.match(authenticate, /await loadMyGroup\(\)/);
-  assert.match(authenticate, /finally\s*\{[\s\S]*webApp\.ready\(\)/);
+  const readyIndex = authenticate.indexOf("notifyEitaaReady()");
+  const networkIndex = authenticate.indexOf("fetch(apiBase");
+  assert.ok(readyIndex >= 0 && networkIndex > readyIndex,
+    "Eitaa loader must be dismissed before waiting for backend network calls.");
+  assert.match(app, /function notifyEitaaReady\(\)/);
 });
 
 test("write permission is requested only after an explicit user click", () => {
