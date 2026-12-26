@@ -35,6 +35,16 @@ test("PostgreSQL integration: migrations and leaving a group", { skip: !enabled 
        VALUES ($1, 'Integration test group', 'factory', 'private', $2, $2)`,
       [groupId, ownerId]
     );
+
+    const groupCapacity = await pool.query(
+      "SELECT max_members FROM groups WHERE id = $1",
+      [groupId]
+    );
+    assert.equal(groupCapacity.rows[0].max_members, 20);
+    await assert.rejects(
+      pool.query("UPDATE groups SET max_members = 50 WHERE id = $1", [groupId]),
+      error => error.constraint === "groups_max_members_exactly_20"
+    );
     await pool.query(
       `INSERT INTO group_memberships (group_id, eitaa_user_id, role, status)
        VALUES ($1, $2, 'owner', 'active'), ($1, $3, 'member', 'active')`,
