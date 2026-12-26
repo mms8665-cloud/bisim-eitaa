@@ -1,6 +1,6 @@
 # Database design
 
-The PostgreSQL schema is created by fourteen ordered migrations:
+The PostgreSQL schema is created by sixteen ordered migrations:
 
 1. `migrations/001_initial_schema.sql`: users, groups, memberships, invitations and audit log.
 2. `migrations/002_user_sessions.sql`: persistent login sessions.
@@ -16,6 +16,8 @@ The PostgreSQL schema is created by fourteen ordered migrations:
 12. `migrations/012_per_turn_participant_registry.sql`: stores opaque per-turn identities for speakers and listeners and expands the revocation outbox to one independently claimable job per participant.
 13. `migrations/013_group_audio_fifo_queue.sql`: adds durable per-group FIFO push-to-talk requests, one active request per member, and one current offer per group.
 14. `migrations/014_atomic_audio_queue_turn_handoff.sql`: binds an offered queue request to its turn, keeps consumed requests active until turn completion, and marks queue requests complete when turns end or fail.
+15. `migrations/015_free_group_capacity_exactly_20.sql`: enforces the free group capacity as exactly 20 members at the database layer.
+16. `migrations/016_welcome_message_delivery.sql`: tracks eligibility and one-time delivery state for first-login welcome messages; ambiguous delivery is not automatically retried.
 
 ## Scope
 
