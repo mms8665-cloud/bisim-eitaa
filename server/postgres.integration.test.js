@@ -6,11 +6,106 @@ import { runMigrations } from "./migrations-runner.js";
 import { leaveGroup, listRemovedGroupMembers, listBannedGroupMembers, MemberManagementError } from "./member-management-repository.js";
 import { listActiveGroupMembers } from "./group-members-repository.js";
 import { createGroupInDatabase, findGroupOwnedByUser } from "./groups-repository.js";
-import { listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
+import { decideMembershipRequest, listPendingMembershipRequests, MembershipRequestError } from "./membership-requests-repository.js";
 import { createGroupInvite, acceptGroupInvite, GroupInviteError } from "./invites-repository.js";
 import { createSessionInDatabase, findSessionUser, hashSessionToken, revokeSession } from "./sessions-repository.js";
 
 const enabled = Boolean(process.env.DATABASE_URL);
+
+
+test("PostgreSQL integration: concurrent membership approvals cannot exceed the 20-member group limit", {
+  skip: !enabled
+}, async () => {
+  const pool = await createDatabasePool({
+    databaseUrl: process.env.DATABASE_URL,
+    sslMode: process.env.DATABASE_SSL || "disable"
+  });
+  assert.ok(pool, "PostgreSQL pool should be configured");
+
+  const groupId = randomUUID();
+  const ownerId = `it-capacity-owner-${randomUUID()}`;
+  const fillerIds = Array.from({ length: 18 }, () => `it-capacity-filler-${randomUUID()}`);
+  const applicantIds = Array.from({ length: 2 }, () => `it-capacity-applicant-${randomUUID()}`);
+  const allUserIds = [ownerId, ...fillerIds, ...applicantIds];
+
+  try {
+    await runMigrations(pool);
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) SELECT value, 'Capacity concurrency test' FROM unnest($1::text[]) AS value",
+      [allUserIds]
+    );
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id)
+       VALUES ($1, 'Concurrent capacity group', 'factory', 'public', $2, $2)`,
+      [groupId, ownerId]
+    );
+    await pool.query(
+      "INSERT INTO group_memberships (group_id, eitaa_user_id, role, status) VALUES ($1, $2, 'owner', 'active')",
+      [groupId, ownerId]
+    );
+    await pool.query(
+      "INSERT INTO group_memberships (group_id, eitaa_user_id, role, status) SELECT $1, value, 'member', 'active' FROM unnest($2::text[]) AS value",
+      [groupId, fillerIds]
+    );
+
+    const before = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM group_memberships WHERE group_id = $1 AND status = 'active'",
+      [groupId]
+    );
+    assert.equal(before.rows[0].count, 19, "the race must begin with exactly one free member slot");
+
+    const requestRows = await pool.query(
+      "INSERT INTO group_membership_requests (group_id, eitaa_user_id) SELECT $1, value FROM unnest($2::text[]) AS value RETURNING id, eitaa_user_id",
+      [groupId, applicantIds]
+    );
+    assert.equal(requestRows.rowCount, 2);
+    const requestByApplicant = new Map(
+      requestRows.rows.map((row) => [row.eitaa_user_id, row.id])
+    );
+
+    const outcomes = await Promise.allSettled(
+      applicantIds.map((applicantId) => decideMembershipRequest(pool, {
+        groupId,
+        requestId: requestByApplicant.get(applicantId),
+        authenticatedUser: { id: ownerId },
+        decision: "approve"
+      }))
+    );
+
+    const succeeded = outcomes.filter((outcome) => outcome.status === "fulfilled");
+    const failed = outcomes.filter((outcome) => outcome.status === "rejected");
+    assert.equal(succeeded.length, 1, "exactly one concurrent approval may use the final slot");
+    assert.equal(failed.length, 1, "the other concurrent approval must be rejected");
+    assert.equal(succeeded[0].value.memberAdded, true);
+    assert.ok(
+      failed[0].reason instanceof MembershipRequestError &&
+      failed[0].reason.code === "group_full",
+      "the losing approval must fail with group_full"
+    );
+
+    const after = await pool.query(
+      "SELECT COUNT(*)::int AS count FROM group_memberships WHERE group_id = $1 AND status = 'active'",
+      [groupId]
+    );
+    assert.equal(after.rows[0].count, 20, "concurrent approvals must never exceed 20 active members");
+
+    const decisions = await pool.query(
+      "SELECT status, COUNT(*)::int AS count FROM group_membership_requests WHERE group_id = $1 GROUP BY status",
+      [groupId]
+    );
+    const decisionCounts = Object.fromEntries(decisions.rows.map((row) => [row.status, row.count]));
+    assert.equal(decisionCounts.approved, 1);
+    assert.equal(decisionCounts.pending, 1,
+      "the capacity-rejected request must remain pending for a later decision");
+  } finally {
+    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query(
+      "DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])",
+      [allUserIds]
+    ).catch(() => {});
+    await pool.end();
+  }
+});
 
 test("PostgreSQL integration: migrations and leaving a group", { skip: !enabled }, async () => {
   const pool = await createDatabasePool({
