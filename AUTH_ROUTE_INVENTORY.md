@@ -24,6 +24,7 @@ This inventory is based on the current `server/server.js` and the queue/audio ha
 | GET | `/api/v1/groups/mine` | Bearer session | Cookie session; no CSRF for read-only request |
 | POST | `/api/v1/groups` | Bearer session | Cookie session + Origin + CSRF |
 | POST | `/api/v1/me/delete` | Bearer session | Cookie session + Origin + CSRF; retain explicit confirmation |
+| POST | `/api/v1/me/welcome-message` | Bearer session | Cookie session + Origin + CSRF; server enforces first-login eligibility and one-time delivery |
 | GET | `/api/v1/me` | Bearer session | Cookie session; no CSRF for read-only request |
 | POST | `/api/v1/auth/logout` | Bearer session | Cookie session + Origin + CSRF; revoke DB session and clear cookie |
 
@@ -79,7 +80,7 @@ The same PostgreSQL integration test now also sends requests through a real ephe
 
 ## Frontend call-site audit (verified against app.js)
 
-The current frontend uses one shared `apiRequest(path, options)` helper for authenticated API calls, plus a separate direct `fetch()` for Eitaa login. The helper currently sends the in-memory Bearer token and sets `credentials: "omit"`; the direct login fetch also sets `credentials: "omit"` and reads `result.session.token`. No localStorage/sessionStorage token persistence was found in the audited client.
+The current frontend uses one shared `apiRequest(path, options)` helper for authenticated API calls, plus a separate direct `fetch()` for Eitaa login. First-login welcome delivery uses the shared helper and is only requested after the user grants Eitaa write access. The helper currently sends the in-memory Bearer token and sets `credentials: "omit"`; the direct login fetch also sets `credentials: "omit"` and reads `result.session.token`. No localStorage/sessionStorage token persistence was found in the audited client.
 
 The following state-changing call sites were found in `app.js` and must all receive the in-memory CSRF value after the cookie migration. This list is a client-side cross-check against the server route table above:
 
@@ -95,6 +96,7 @@ The following state-changing call sites were found in `app.js` and must all rece
 | Approve/reject membership request | POST | `/api/v1/groups/:groupId/requests/:requestId/decision` |
 | Logout | POST | `/api/v1/auth/logout` |
 | Delete account | POST | `/api/v1/me/delete` |
+| Send first-login welcome message | POST | `/api/v1/me/welcome-message` |
 
 The two invite-creation UI flows share one server route; they are separate call sites, not separate endpoints. Read-only calls in the client use GET and do not need a CSRF header, but they must use the cookie session and `credentials: "include"` after migration.
 
