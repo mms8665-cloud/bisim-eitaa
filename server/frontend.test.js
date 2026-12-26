@@ -101,6 +101,7 @@ test("first-login welcome panel is hidden by default and safely toggled by authe
   assert.match(html, /قابلیت مکالمه صوتی هنوز در حال تکمیل است/);
   assert.match(app, /welcomeMessage\.hidden = result\.isNewUser !== true/);
   assert.match(app, /result\.welcomeMessageStatus !== "pending"/);
+  assert.match(app, /result\.welcomeMessageStatus !== "pending"/);
   assert.match(app, /result\.welcomeMessageStatus !== "unknown"/);
 });
 
