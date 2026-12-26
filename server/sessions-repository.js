@@ -45,6 +45,11 @@ export async function createSessionInDatabase(pool, user) {
         [user.id, user.firstName, user.username]
       );
     }
+    const welcomeStatus = await client.query(
+      "SELECT welcome_message_status FROM users WHERE eitaa_user_id = $1",
+      [user.id]
+    );
+    const welcomeMessageStatus = welcomeStatus.rows[0]?.welcome_message_status || "not_eligible";
     const result = await client.query(
       `INSERT INTO user_sessions (token_hash, eitaa_user_id, expires_at)
        VALUES ($1, $2, NOW() + INTERVAL '7 days')
@@ -56,7 +61,8 @@ export async function createSessionInDatabase(pool, user) {
       token,
       expiresAt: result.rows[0].expires_at,
       expiresIn: SESSION_TTL_SECONDS,
-      isNewUser
+      isNewUser,
+      welcomeMessageStatus
     };
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch {}
