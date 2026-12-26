@@ -6,7 +6,7 @@ const GROUP_ID = "123e4567-e89b-42d3-a456-426614174000";
 
 function makePool({ ownerId = "owner", actorId = "owner", actorRole = "owner",
   targetId = "member", targetRole = "member", targetStatus = "active",
-  deputyCount = 0, groupStatus = "active" } = {}) {
+  deputyCount = 0, groupStatus = "active", targetOwnedGroup = false } = {}) {
   const calls = [];
   const client = {
     async query(sql, values = []) {
@@ -14,6 +14,9 @@ function makePool({ ownerId = "owner", actorId = "owner", actorRole = "owner",
       calls.push({ sql: q, values });
       if (q.startsWith("SELECT id, owner_id, status FROM groups")) {
         return { rows: [{ id: GROUP_ID, owner_id: ownerId, status: groupStatus }] };
+      }
+      if (q.startsWith("SELECT id FROM groups") && q.includes("owner_id = $1")) {
+        return { rows: targetOwnedGroup ? [{ id: "another-owned-group" }] : [] };
       }
       if (q.includes("FROM group_memberships") && q.includes("eitaa_user_id = $2 FOR UPDATE")) {
         return { rows: [{ role: values[1] === actorId ? actorRole : targetRole,
@@ -145,6 +148,22 @@ test("owner transfer is restricted to an active deputy and updates both roles an
   assert.equal(result.completed, true);
   assert.ok(pool.calls.some(x => x.sql.includes("SET owner_id = $2")));
   assert.equal(pool.calls.filter(x => x.sql.includes("SET role =")).length, 2);
+});
+
+test("ownership transfer is rejected when the target already owns a non-deleted free group", async () => {
+  const pool = makePool({ targetRole: "deputy", targetOwnedGroup: true });
+  await rejectsCode(manageGroupMember(pool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "transfer_owner"
+  }), "target_already_owns_free_group");
+
+  const ownershipCheck = pool.calls.find(x => x.sql.startsWith("SELECT id FROM groups"));
+  assert.ok(ownershipCheck);
+  assert.match(ownershipCheck.sql, /owner_id = \$1 AND status <> 'deleted' AND id <> \$2/);
+  assert.deepEqual(ownershipCheck.values, ["member", GROUP_ID]);
+  assert.ok(pool.calls.some(x => x.sql === "ROLLBACK"));
+  assert.equal(pool.calls.some(x => x.sql.startsWith("UPDATE groups SET owner_id")), false);
+  assert.equal(pool.calls.some(x => x.sql === "COMMIT"), false);
 });
 
 test("invalid IDs, self-management, and unsupported actions are rejected before database access", async () => {
