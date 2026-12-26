@@ -53,3 +53,45 @@
       .token-result { background: #172554; }
       input, select { background: #0f172a; color: #f8fafc; border-color: #64748b; }
     }
+
+
+/* Eitaa SDK theme and viewport integration. */
+:root {
+  --eitaa-page-bg: #f1f5f9;
+  --eitaa-text: #0f172a;
+  --eitaa-hint: #475569;
+  --eitaa-surface: #ffffff;
+  --eitaa-border: #e2e8f0;
+  --eitaa-button: #1d4ed8;
+  --eitaa-button-text: #ffffff;
+  --eitaa-secondary: #475569;
+  --eitaa-danger: #b91c1c;
+}
+
+body {
+  min-height: var(--eitaa-viewport-height, 100vh);
+  padding-top: calc(20px + max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
+  padding-right: calc(20px + max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)) + var(--tg-content-safe-area-inset-right, 0px));
+  padding-bottom: calc(20px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
+  padding-left: calc(20px + max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)) + var(--tg-content-safe-area-inset-left, 0px));
+  background: var(--eitaa-page-bg);
+  color: var(--eitaa-text);
+}
+
+main { background: var(--eitaa-surface); }
+p { color: var(--eitaa-hint); }
+.panel, .existing-group, .request-item {
+  border-color: var(--eitaa-border);
+}
+.panel, .existing-group { background-color: var(--eitaa-surface); }
+input, select {
+  border-color: var(--eitaa-border);
+  color: var(--eitaa-text);
+}
+button {
+  background: var(--eitaa-button);
+  color: var(--eitaa-button-text);
+}
+button.secondary { background: var(--eitaa-secondary); color: #ffffff; }
+button.danger-button { background: var(--eitaa-danger); color: #ffffff; }
+.danger-zone { border-color: var(--eitaa-danger); }
