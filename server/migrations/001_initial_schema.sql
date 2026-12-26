@@ -7,19 +7,11 @@ CREATE TABLE IF NOT EXISTS users (
   eitaa_user_id TEXT PRIMARY KEY,
   first_name TEXT NOT NULL DEFAULT '',
   username TEXT,
-  welcome_message_status TEXT NOT NULL DEFAULT 'not_eligible'
-    CHECK (welcome_message_status IN ('not_eligible', 'pending', 'sending', 'sent', 'unknown')),
-  welcome_message_sent_at TIMESTAMPTZ,
-  welcome_message_attempted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT users_eitaa_user_id_length CHECK (char_length(eitaa_user_id) BETWEEN 1 AND 128),
   CONSTRAINT users_first_name_length CHECK (char_length(first_name) <= 128),
-  CONSTRAINT users_username_length CHECK (username IS NULL OR char_length(username) <= 64),
-  CONSTRAINT users_welcome_message_sent_timestamp CHECK (
-    (welcome_message_status = 'sent' AND welcome_message_sent_at IS NOT NULL) OR
-    (welcome_message_status <> 'sent' AND welcome_message_sent_at IS NULL)
-  )
+  CONSTRAINT users_username_length CHECK (username IS NULL OR char_length(username) <= 64)
 );
 
 CREATE TABLE IF NOT EXISTS groups (
