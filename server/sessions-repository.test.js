@@ -14,6 +14,9 @@ function fakePool({ insertResult = { rows: [{ expires_at: "2030-01-01T00:00:00.0
     async query(sql, values) {
       calls.push({ sql, values });
       if (sql === failAt) throw new Error("simulated database failure");
+      if (sql.includes("SELECT welcome_message_status")) {
+        return { rows: [{ welcome_message_status: "pending" }], rowCount: 1 };
+      }
       if (sql.includes("RETURNING expires_at")) return insertResult;
       return { rows: [], rowCount: 1 };
     },
@@ -36,12 +39,14 @@ test("session creation stores only a SHA-256 token hash and commits user plus se
   const session = await createSessionInDatabase(pool, user);
   assert.match(session.token, /^[A-Za-z0-9_-]{40,}$/);
   assert.equal(session.expiresIn, 604800);
+  assert.equal(session.welcomeMessageStatus, "pending");
   assert.equal(pool.calls[0].sql, "BEGIN");
   assert.match(pool.calls[1].sql, /INSERT INTO users/);
-  assert.match(pool.calls[2].sql, /INSERT INTO user_sessions/);
-  assert.equal(pool.calls[2].values[0], hashSessionToken(session.token));
-  assert.notEqual(pool.calls[2].values[0], session.token);
-  assert.equal(pool.calls[3].sql, "COMMIT");
+  assert.match(pool.calls[2].sql, /SELECT welcome_message_status/);
+  assert.match(pool.calls[3].sql, /INSERT INTO user_sessions/);
+  assert.equal(pool.calls[3].values[0], hashSessionToken(session.token));
+  assert.notEqual(pool.calls[3].values[0], session.token);
+  assert.equal(pool.calls[4].sql, "COMMIT");
   assert.equal(pool.calls.at(-1).sql, "RELEASE");
 });
 
