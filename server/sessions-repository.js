@@ -30,8 +30,8 @@ export async function createSessionInDatabase(pool, user) {
   try {
     await client.query("BEGIN");
     const insertedUser = await client.query(
-      `INSERT INTO users (eitaa_user_id, first_name, username)
-       VALUES ($1, $2, $3)
+      `INSERT INTO users (eitaa_user_id, first_name, username, welcome_message_status)
+       VALUES ($1, $2, $3, 'pending')
        ON CONFLICT (eitaa_user_id) DO NOTHING
        RETURNING eitaa_user_id`,
       [user.id, user.firstName, user.username]
