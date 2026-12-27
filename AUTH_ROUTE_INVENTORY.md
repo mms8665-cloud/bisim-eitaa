@@ -26,6 +26,8 @@ This inventory is based on the current `server/server.js` and the queue/audio ha
 | POST | `/api/v1/me/delete` | Bearer session | Cookie session + Origin + CSRF; retain explicit confirmation |
 | POST | `/api/v1/me/welcome-message` | Bearer session | Cookie session + Origin + CSRF; server enforces first-login eligibility and one-time delivery |
 | GET | `/api/v1/me` | Bearer session | Cookie session; no CSRF for read-only request |
+| GET | `/api/v1/me/notifications` | Bearer session | Cookie session; no CSRF for read-only request |
+| POST | `/api/v1/me/notifications/:notificationId/read` | Bearer session | Cookie session + Origin + CSRF |
 | POST | `/api/v1/auth/logout` | Bearer session | Cookie session + Origin + CSRF; revoke DB session and clear cookie |
 
 ## Prepared but not mounted routes
@@ -102,7 +104,7 @@ The two invite-creation UI flows share one server route; they are separate call 
 
 The login call is not routed through `apiRequest()`. It is a direct POST to `/api/v1/auth/eitaa`; its migration must accept the Set-Cookie response and store only the returned CSRF value in memory. A change limited to `apiRequest()` would therefore leave login incomplete.
 
-The private route migration matrix is method-specific: there are 15 private path patterns and 16 protected method/path combinations because `/api/v1/groups/:groupId/requests` supports both authenticated GET and CSRF-protected POST. Read-only GET routes still require a valid session and exact Origin, but not a CSRF token. Every POST mutation requires session + exact Origin + CSRF after migration.
+The private route migration matrix is method-specific: there are 16 private path patterns and 18 protected method/path combinations because `/api/v1/groups/:groupId/requests` supports both authenticated GET and CSRF-protected POST. Read-only GET routes still require a valid session and exact Origin, but not a CSRF token. Every POST mutation requires session + exact Origin + CSRF after migration.
 
 The PostgreSQL-backed real-HTTP cookie-session integration test now exercises a test-only dispatch matrix for all 15 protected method/path combinations other than logout. It verifies that each GET succeeds with a valid cookie session and exact Origin without CSRF, each POST is rejected without CSRF and accepted with a valid session-bound token, and every entry rejects an untrusted Origin. The handlers in this matrix are test stubs: this does not execute the production `server.js` route handlers or mount the cookie guard. Logout continues to be tested separately through the shared logout service. The production Bearer routes remain unchanged.
 
