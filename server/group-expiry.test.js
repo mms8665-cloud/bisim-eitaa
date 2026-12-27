@@ -9,6 +9,7 @@ import {
 test("expiry reminders are inserted idempotently for the current owner", async () => {
   const calls = [];
   const pool = {
+    connect: async () => ({ release() {} }),
     async query(sql, params) {
       calls.push({ sql: sql.replace(/\\s+/g, " ").trim(), params });
       return { rowCount: 3, rows: [{ id: "n1" }, { id: "n2" }, { id: "n3" }] };
