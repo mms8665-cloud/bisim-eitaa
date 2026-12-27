@@ -82,8 +82,8 @@ test("PostgreSQL expiry deletes group data but preserves audio identity and pend
       [groupId]
     );
     const notice = await pool.query(
-      "SELECT kind, recipient_eitaa_user_id FROM user_notifications WHERE event_key = $1",
-      ["group-expired:" + groupId]
+      "SELECT kind, recipient_eitaa_user_id, group_id, body FROM user_notifications WHERE recipient_eitaa_user_id = $1 AND kind = 'group_expired'",
+      [ownerId]
     );
 
     assert.equal(group.rowCount, 0);
@@ -99,6 +99,11 @@ test("PostgreSQL expiry deletes group data but preserves audio identity and pend
     assert.equal(revocations.rows[0].participant_identity, participantIdentity);
     assert.equal(notice.rows[0].kind, "group_expired");
     assert.equal(notice.rows[0].recipient_eitaa_user_id, ownerId);
+    assert.equal(notice.rows[0].group_id, null);
+    assert.match(notice.rows[0].body, /گروه و اطلاعات مربوط به آن حذف شد/);
+    assert.doesNotMatch(notice.rows[0].body, /Expired integration group/);
+    const linkedNotices = await pool.query("SELECT 1 FROM user_notifications WHERE group_id = $1", [groupId]);
+    assert.equal(linkedNotices.rowCount, 0);
   } finally {
     await pool.query("DELETE FROM user_notifications WHERE recipient_eitaa_user_id = ANY($1::text[])", [[ownerId, memberId]]).catch(() => {});
     await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
