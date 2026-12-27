@@ -168,7 +168,7 @@ const server = http.createServer(async (request, response) => {
     }
   }
 
-  const notificationReadMatch = /^\\/api\\/v1\\/me\\/notifications\\/([^/]+)\\/read$/.exec(requestPath);
+  const notificationReadMatch = /^\/api\/v1\/me\/notifications\/([^/]+)\/read$/.exec(requestPath);
   if (notificationReadMatch && request.method === "POST") {
     const token = getBearerToken(request);
     if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
