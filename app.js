@@ -15,6 +15,8 @@
 
   const accountTools = document.getElementById("account-tools");
   const currentAccountId = document.getElementById("current-account-id");
+  const notificationsMessage = document.getElementById("notifications-message");
+  const notificationsList = document.getElementById("notifications-list");
   const logoutMessage = document.getElementById("logout-message");
   const confirmAccountDeletion = document.getElementById("confirm-account-deletion");
   const deleteAccountButton = document.getElementById("delete-account-button");
@@ -256,6 +258,8 @@
     currentGroup = null;
     groupCreated = false;
     currentAccountId.textContent = "";
+    notificationsList.replaceChildren();
+    setMessage(notificationsMessage, "");
     confirmAccountDeletion.checked = false;
     deleteAccountButton.disabled = true;
 
@@ -415,6 +419,59 @@
     managedGroupIdInput.value = group.id || "";
     memberGroupIdInput.value = group.id || "";
     setMessage(formMessage, "این حساب قبلاً گروه خود را ایجاد کرده است.");
+  }
+
+  async function loadUserNotifications() {
+    try {
+      const { response, result } = await apiRequest("/api/v1/me/notifications", { method: "GET" });
+      if (!response.ok || !Array.isArray(result.notifications)) {
+        setMessage(notificationsMessage, "بارگذاری اعلان‌ها انجام نشد؛ بعداً دوباره تلاش کنید.");
+        return;
+      }
+      notificationsList.replaceChildren();
+      if (result.notifications.length === 0) {
+        setMessage(notificationsMessage, "اعلان خوانده‌نشده یا جدیدی وجود ندارد.");
+        return;
+      }
+      setMessage(notificationsMessage, "");
+      for (const notice of result.notifications) {
+        const item = document.createElement("article");
+        item.className = "request-item";
+        const heading = document.createElement("h3");
+        heading.textContent = notice.title || "اعلان";
+        const body = document.createElement("p");
+        body.textContent = notice.body || "";
+        item.append(heading, body);
+        if (!notice.readAt) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "secondary";
+          button.textContent = "علامت‌گذاری به‌عنوان خوانده‌شده";
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            try {
+              const { response: readResponse } = await apiRequest(
+                "/api/v1/me/notifications/" + encodeURIComponent(notice.id) + "/read",
+                { method: "POST" }
+              );
+              if (readResponse.ok) await loadUserNotifications();
+              else button.disabled = false;
+            } catch {
+              button.disabled = false;
+            }
+          });
+          item.append(button);
+        } else {
+          const readLabel = document.createElement("p");
+          readLabel.className = "hint";
+          readLabel.textContent = "خوانده‌شده";
+          item.append(readLabel);
+        }
+        notificationsList.append(item);
+      }
+    } catch {
+      setMessage(notificationsMessage, "ارتباط با سرور برای دریافت اعلان‌ها برقرار نشد.");
+    }
   }
 
   async function loadMyGroup() {
@@ -1341,6 +1398,7 @@
       }
       show("ورود با موفقیت تأیید شد", "سلام " + (result.user.firstName || "کاربر ایتا") + "؛ در حال دریافت وضعیت گروه شما هستیم.");
       await loadMyGroup();
+      await loadUserNotifications();
     } catch {
       show("سرور در دسترس نیست", "اتصال به سرور برقرار نشد. پس از راه‌اندازی میزبان دوباره تلاش کنید.");
       setMessage(formMessage, "امکانات گروه تا برقراری اتصال سرور غیرفعال هستند.");
