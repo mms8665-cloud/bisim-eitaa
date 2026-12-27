@@ -147,6 +147,10 @@ test("owner transfer is restricted to an active deputy and updates both roles an
   });
   assert.equal(result.completed, true);
   assert.ok(pool.calls.some(x => x.sql.includes("SET owner_id = $2")));
+  const reminderTransfer = pool.calls.find(x => x.sql.includes("UPDATE user_notifications"));
+  assert.ok(reminderTransfer);
+  assert.match(reminderTransfer.sql, /recipient_eitaa_user_id = \$2, read_at = NULL/);
+  assert.deepEqual(reminderTransfer.values, [GROUP_ID, "member"]);
   assert.equal(pool.calls.filter(x => x.sql.includes("SET role =")).length, 2);
 });
 
