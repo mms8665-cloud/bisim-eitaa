@@ -87,7 +87,10 @@ export function canCreateAnotherGroup(userId, groups) {
   if (typeof userId !== "string" || !userId.trim() || !Array.isArray(groups)) {
     return false;
   }
-  return !groups.some((group) => group && group.createdBy === userId);
+  const normalizedUserId = userId.trim();
+  return !groups.some((group) =>
+    group && group.ownerId === normalizedUserId && group.status !== "deleted"
+  );
 }
 
 export function canAddGroupMember(group) {
