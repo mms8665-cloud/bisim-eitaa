@@ -114,37 +114,53 @@ test("PostgreSQL expiry deletes group data but preserves audio identity and pend
 });
 
 
-test("PostgreSQL creates only the reminder for the currently active expiry day", {
+test("PostgreSQL creates exactly one reminder in each of the three daily expiry windows", {
   skip: !enabled
 }, async () => {
   const pool = await createDatabasePool({ databaseUrl: process.env.DATABASE_URL, sslMode: "disable" });
-  const ownerId = "it-reminder-owner-" + crypto.randomUUID();
-  const groupId = crypto.randomUUID();
+  const fixtures = [
+    { daysRemaining: "2 days 12 hours", expectedDay: 3 },
+    { daysRemaining: "1 day 12 hours", expectedDay: 2 },
+    { daysRemaining: "12 hours", expectedDay: 1 }
+  ].map(item => ({
+    ...item,
+    ownerId: "it-reminder-owner-" + crypto.randomUUID(),
+    groupId: crypto.randomUUID()
+  }));
 
   try {
     await runMigrations(pool);
-    await pool.query("INSERT INTO users (eitaa_user_id) VALUES ($1)", [ownerId]);
-    await pool.query(
-      `INSERT INTO groups
-         (id, name, category, visibility, created_by, owner_id, expires_at)
-       VALUES ($1, 'Reminder window integration group', 'factory', 'private', $2, $2,
-               NOW() + INTERVAL '2 days 12 hours')`,
-      [groupId, ownerId]
-    );
+    for (const fixture of fixtures) {
+      await pool.query("INSERT INTO users (eitaa_user_id) VALUES ($1)", [fixture.ownerId]);
+      await pool.query(
+        `INSERT INTO groups
+           (id, name, category, visibility, created_by, owner_id, expires_at)
+         VALUES ($1, 'Reminder window integration group', 'factory', 'private', $2, $2,
+                 NOW() + $3::interval)`,
+        [fixture.groupId, fixture.ownerId, fixture.daysRemaining]
+      );
+    }
 
     const created = await createDueGroupExpiryReminders(pool);
-    const notices = await pool.query(
-      "SELECT event_key FROM user_notifications WHERE group_id = $1 ORDER BY event_key",
-      [groupId]
-    );
+    assert.equal(created, 3);
 
-    assert.equal(created, 1);
-    assert.equal(notices.rowCount, 1);
-    assert.ok(notices.rows[0].event_key.endsWith(":day-3"));
+    for (const fixture of fixtures) {
+      const notices = await pool.query(
+        "SELECT event_key FROM user_notifications WHERE group_id = $1 ORDER BY event_key",
+        [fixture.groupId]
+      );
+      assert.equal(notices.rowCount, 1);
+      assert.ok(notices.rows[0].event_key.endsWith(":day-" + fixture.expectedDay));
+    }
+
+    // Re-running the worker in the same daily window must not duplicate notices.
+    assert.equal(await createDueGroupExpiryReminders(pool), 0);
   } finally {
-    await pool.query("DELETE FROM user_notifications WHERE recipient_eitaa_user_id = $1", [ownerId]).catch(() => {});
-    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
-    await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [ownerId]).catch(() => {});
+    const ownerIds = fixtures.map(fixture => fixture.ownerId);
+    const groupIds = fixtures.map(fixture => fixture.groupId);
+    await pool.query("DELETE FROM user_notifications WHERE recipient_eitaa_user_id = ANY($1::text[])", [ownerIds]).catch(() => {});
+    await pool.query("DELETE FROM groups WHERE id = ANY($1::uuid[])", [groupIds]).catch(() => {});
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [ownerIds]).catch(() => {});
     await pool.end();
   }
 });
