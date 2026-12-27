@@ -14,7 +14,8 @@ const expectedRegexRoutes = [
   String.raw`^\/api\/v1\/groups\/([^/]+)\/requests\/([^/]+)\/decision$`,
   String.raw`^\/api\/v1\/groups\/([^/]+)\/requests$`,
   String.raw`^\/api\/v1\/groups\/([^/]+)\/leave$`,
-  String.raw`^\/api\/v1\/groups\/([^/]+)\/removed-members$`,
+  String.raw`^\/api\/v1\/groups\/([^/]+)\/removed-members  String.raw`^\/api\/v1\/groups\/([^/]+)\/removed-,,
+  String.raw`^\/api\/v1\/me\/notifications\/([^/]+)\/read$`
   String.raw`^\/api\/v1\/groups\/([^/]+)\/banned-members$`,
   String.raw`^\/api\/v1\/groups\/([^/]+)\/members\/([^/]+)\/action$`,
   String.raw`^\/api\/v1\/groups\/([^/]+)\/members$`
