@@ -10,6 +10,7 @@ import { createMembershipRequest, decideMembershipRequest, listPendingMembership
 import { GroupMembersError, listActiveGroupMembers } from "./group-members-repository.js";
 import { MemberManagementError, manageGroupMember, leaveGroup, listBannedGroupMembers, listRemovedGroupMembers } from "./member-management-repository.js";
 import { deleteAccountAndOwnedGroups, AccountDeletionError } from "./account-deletion-repository.js";
+import { listUserNotifications, markUserNotificationRead, NotificationError } from "./notifications-repository.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const EITAA_APP_TOKEN = process.env.EITAA_APP_TOKEN || "";
@@ -148,6 +149,46 @@ const server = http.createServer(async (request, response) => {
   }
 
   const requestPath = (request.url || "/").split("?")[0];
+  if (requestPath === "/api/v1/me/notifications" && request.method === "GET") {
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    let user;
+    try { user = await findSessionUser(databasePool, token); }
+    catch { return sendJson(response, 503, { ok: false, error: "session_lookup_failed" }); }
+    if (!user) return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    try {
+      const notifications = await listUserNotifications(databasePool, user);
+      return sendJson(response, 200, { ok: true, notifications });
+    } catch (error) {
+      if (error instanceof NotificationError && error.code === "database_not_configured") {
+        return sendJson(response, 503, { ok: false, error: error.code });
+      }
+      return sendJson(response, 503, { ok: false, error: "notifications_lookup_failed" });
+    }
+  }
+
+  const notificationReadMatch = /^\\/api\\/v1\\/me\\/notifications\\/([^/]+)\\/read$/.exec(requestPath);
+  if (notificationReadMatch && request.method === "POST") {
+    const token = getBearerToken(request);
+    if (!token) return sendJson(response, 401, { ok: false, error: "session_required" });
+    if (!databasePool) return sendJson(response, 503, { ok: false, error: "database_not_configured" });
+    let user;
+    try { user = await findSessionUser(databasePool, token); }
+    catch { return sendJson(response, 503, { ok: false, error: "session_lookup_failed" }); }
+    if (!user) return sendJson(response, 401, { ok: false, error: "session_invalid_or_expired" });
+    try {
+      const notification = await markUserNotificationRead(databasePool, user, notificationReadMatch[1]);
+      if (!notification) return sendJson(response, 404, { ok: false, error: "notification_not_found" });
+      return sendJson(response, 200, { ok: true, notification });
+    } catch (error) {
+      if (error instanceof NotificationError && error.code === "invalid_notification_id") {
+        return sendJson(response, 400, { ok: false, error: error.code });
+      }
+      return sendJson(response, 503, { ok: false, error: "notification_update_failed" });
+    }
+  }
+
 
   if (requestPath === "/api/v1/me/welcome-message") {
     if (request.method !== "POST") {
@@ -795,7 +836,7 @@ const server = http.createServer(async (request, response) => {
   if (request.url === "/health" || request.url === "/health/ready" ||
       request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa" ||
       request.url === "/api/v1/me" || requestPath === "/api/v1/me/delete" || request.url === "/api/v1/auth/logout" ||
-      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine" ||
+      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine" ||\n      requestPath === "/api/v1/me/notifications" ||
       request.url === "/api/v1/invites/accept") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
   }
