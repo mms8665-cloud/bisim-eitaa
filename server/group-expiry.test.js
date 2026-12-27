@@ -30,7 +30,7 @@ test("expired group cleanup closes audio turns before deleting audit and group d
     async query(sql, params) {
       const normalized = sql.replace(/\\s+/g, " ").trim();
       calls.push({ sql: normalized, params });
-      if (normalized.startsWith("SELECT id, name, owner_id")) {
+      if (normalized.startsWith("SELECT id, owner_id")) {
         return { rows: [{ id: "group-1", name: "Test", owner_id: "owner-1" }] };
       }
       if (normalized.startsWith("DELETE FROM groups")) return { rowCount: 1, rows: [{ id: "group-1" }] };
@@ -63,7 +63,7 @@ test("expired group cleanup rolls back on any failure", async () => {
     async query(sql) {
       calls.push(sql.replace(/\\s+/g, " ").trim());
       if (sql.includes("DELETE FROM groups")) throw new Error("simulated failure");
-      if (sql.startsWith("SELECT id, name, owner_id")) {
+      if (sql.startsWith("SELECT id, owner_id")) {
         return { rows: [{ id: "group-1", name: "Test", owner_id: "owner-1" }] };
       }
       return { rowCount: 1, rows: [] };
@@ -88,7 +88,7 @@ test("combined expiry batch creates reminders and then deletes expired groups", 
   const client = {
     async query(sql) {
       calls.push(sql.replace(/\\s+/g, " ").trim());
-      if (sql.startsWith("SELECT id, name, owner_id")) return { rows: [] };
+      if (sql.startsWith("SELECT id, owner_id")) return { rows: [] };
       return { rowCount: 0, rows: [] };
     },
     release() {}
