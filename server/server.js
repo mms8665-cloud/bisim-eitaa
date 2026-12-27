@@ -836,7 +836,8 @@ const server = http.createServer(async (request, response) => {
   if (request.url === "/health" || request.url === "/health/ready" ||
       request.url === "/api/v1/status" || request.url === "/api/v1/auth/eitaa" ||
       request.url === "/api/v1/me" || requestPath === "/api/v1/me/delete" || request.url === "/api/v1/auth/logout" ||
-      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine" ||\n      requestPath === "/api/v1/me/notifications" ||
+      request.url === "/api/v1/groups" || request.url === "/api/v1/groups/mine" ||
+      requestPath === "/api/v1/me/notifications" ||
       request.url === "/api/v1/invites/accept") {
     return sendJson(response, 405, { ok: false, error: "method_not_allowed" });
   }
