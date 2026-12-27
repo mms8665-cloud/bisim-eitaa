@@ -58,10 +58,32 @@ test("new group starts with its creator as owner and first member", () => {
   }]);
 });
 
-test("each Eitaa account can create only one group", () => {
-  const groups = [{ createdBy: "eitaa-user-100" }];
-  assert.equal(canCreateAnotherGroup("eitaa-user-100", groups), false);
-  assert.equal(canCreateAnotherGroup("eitaa-user-200", groups), true);
+test("the one-group limit follows current ownership, not original creation", () => {
+  const groups = [{
+    createdBy: "eitaa-user-100",
+    ownerId: "eitaa-user-200",
+    status: "active"
+  }];
+  assert.equal(canCreateAnotherGroup("eitaa-user-100", groups), true);
+  assert.equal(canCreateAnotherGroup("eitaa-user-200", groups), false);
+});
+
+test("a deleted group no longer occupies its former owner's free-group slot", () => {
+  const groups = [{
+    createdBy: "eitaa-user-100",
+    ownerId: "eitaa-user-100",
+    status: "deleted"
+  }];
+  assert.equal(canCreateAnotherGroup("eitaa-user-100", groups), true);
+});
+
+test("a suspended group continues to occupy its current owner's free-group slot", () => {
+  const groups = [{
+    createdBy: "eitaa-user-100",
+    ownerId: "eitaa-user-200",
+    status: "suspended"
+  }];
+  assert.equal(canCreateAnotherGroup("eitaa-user-200", groups), false);
 });
 
 test("group member limit counts only active members", () => {
