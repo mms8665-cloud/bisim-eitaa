@@ -48,4 +48,14 @@ try {
   process.stderr.write("Group expiry worker could not start.\n");
   process.exitCode = 1;
   await shutdown();
+} finally {
+  // Always release the PostgreSQL pool, including startup failures and signals.
+  if (pool && typeof pool.end === "function") {
+    try {
+      await pool.end();
+    } catch {
+      process.stderr.write("Group expiry worker database pool could not close cleanly.\n");
+      process.exitCode = 1;
+    }
+  }
 }
