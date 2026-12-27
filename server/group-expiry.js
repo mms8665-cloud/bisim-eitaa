@@ -56,7 +56,7 @@ export async function deleteExpiredGroups(pool, { batchSize = DEFAULT_BATCH_SIZE
   try {
     await client.query("BEGIN");
     const due = await client.query(
-      `SELECT id, name, owner_id
+      `SELECT id, owner_id
        FROM groups
        WHERE status <> 'deleted' AND expires_at <= NOW()
        ORDER BY expires_at, id
@@ -66,15 +66,19 @@ export async function deleteExpiredGroups(pool, { batchSize = DEFAULT_BATCH_SIZE
     );
 
     for (const group of due.rows) {
+      // Remove all group-linked reminder notices as well. Keep only a generic
+      // account-level expiry notice, without the deleted group's ID or name.
+      await client.query(
+        "DELETE FROM user_notifications WHERE group_id = $1",
+        [group.id]
+      );
       await client.query(
         `INSERT INTO user_notifications
            (id, recipient_eitaa_user_id, group_id, kind, event_key, title, body)
-         VALUES ($1, $2, $3, 'group_expired', $4,
+         VALUES ($1, $2, NULL, 'group_expired', $3,
                  'گروه حذف شد',
-                 'مهلت ۴۵ روزه گروه «' || $5 || '» به پایان رسید؛ گروه و اطلاعات مربوط به آن حذف شد.')
-         ON CONFLICT (event_key) DO NOTHING`,
-        [crypto.randomUUID(), group.owner_id, group.id,
-          'group-expired:' + group.id, group.name]
+                 'مهلت ۴۵ روزه یک گروه به پایان رسید؛ گروه و اطلاعات مربوط به آن حذف شد.')`,
+        [crypto.randomUUID(), group.owner_id, 'group-expired-notice:' + crypto.randomUUID()]
       );
 
       // Close turns first. Database triggers enqueue durable revocations for
