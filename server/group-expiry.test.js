@@ -17,6 +17,8 @@ test("expiry reminders are inserted idempotently for the current owner", async (
   };
   assert.equal(await createDueGroupExpiryReminders(pool), 3);
   assert.match(calls[0].sql, /g\.owner_id/);
+  assert.match(calls[0].sql, /WITH due_groups AS MATERIALIZED/);
+  assert.match(calls[0].sql, /FOR UPDATE/);
   assert.match(calls[0].sql, /g\.expires_at/);
   assert.match(calls[0].sql, /VALUES \(3\), \(2\), \(1\)/);
   assert.match(calls[0].sql, /ON CONFLICT \(event_key\) DO NOTHING/);
