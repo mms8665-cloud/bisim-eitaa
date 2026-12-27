@@ -20,8 +20,8 @@ test("expiry reminders are inserted idempotently for the current owner", async (
   assert.match(calls[0].sql, /g\.expires_at/);
   assert.match(calls[0].sql, /VALUES \(3\), \(2\), \(1\)/);
   assert.match(calls[0].sql, /ON CONFLICT \(event_key\) DO NOTHING/);
-  assert.match(calls[0].sql, /NOW\\(\\) >= g\\.expires_at - make_interval\\(days => reminder\\.days_before\\)/);
-  assert.match(calls[0].sql, /NOW\\(\\) < g\\.expires_at - make_interval\\(days => reminder\\.days_before - 1\\)/);
+  assert.match(calls[0].sql, /NOW\(\) >= g\.expires_at - make_interval\(days => reminder\.days_before\)/);
+  assert.match(calls[0].sql, /NOW\(\) < g\.expires_at - make_interval\(days => reminder\.days_before - 1\)/);
   assert.match(calls[0].sql, /group_expiry_reminder/);
   assert.deepEqual(calls[0].params, undefined);
 });
