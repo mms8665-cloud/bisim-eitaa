@@ -39,3 +39,23 @@ services:
       - ./server/.env
     healthcheck:
       disable: true
+
+  group-expiry-worker:
+    image: bisim-eitaa:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command:
+      - npm
+      - run
+      - group-expiry-worker
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    env_file:
+      - ./server/.env
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      disable: true
