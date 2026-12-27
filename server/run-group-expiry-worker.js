@@ -19,13 +19,11 @@ function wait(milliseconds, signal) {
   });
 }
 
-async function shutdown() {
+function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  // Let the current transaction finish or roll back before closing the pool.
   controller.abort();
-  if (pool) {
-    try { await pool.end(); } catch { process.exitCode = 1; }
-  }
 }
 
 process.on("SIGTERM", shutdown);
