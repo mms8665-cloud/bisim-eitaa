@@ -585,7 +585,8 @@ const server = http.createServer(async (request, response) => {
           [
             "group_not_active", "target_not_active", "target_not_banned",
             "target_not_ordinary_member", "target_not_deputy",
-            "owner_transfer_requires_active_deputy", "deputy_limit_reached"
+            "owner_transfer_requires_active_deputy", "deputy_limit_reached",
+            "target_already_owns_free_group"
           ].includes(code) ? 409 : 503;
         return sendJson(response, status, { ok: false, error: code });
       }
