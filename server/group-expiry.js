@@ -22,7 +22,15 @@ function validateBatchSize(batchSize) {
 export async function createDueGroupExpiryReminders(pool) {
   validatePool(pool);
   const result = await pool.query(
-    `INSERT INTO user_notifications
+    `WITH due_groups AS MATERIALIZED (
+       SELECT id, owner_id, name, expires_at
+       FROM groups
+       WHERE status <> 'deleted'
+         AND expires_at > NOW()
+         AND expires_at <= NOW() + INTERVAL '3 days'
+       FOR UPDATE
+     )
+     INSERT INTO user_notifications
        (id, recipient_eitaa_user_id, group_id, kind, event_key, title, body, available_at)
      SELECT gen_random_uuid(), g.owner_id, g.id, 'group_expiry_reminder',
             'group-expiry:' || g.id::text || ':day-' || reminder.days_before::text,
@@ -30,12 +38,9 @@ export async function createDueGroupExpiryReminders(pool) {
             'اعتبار گروه «' || g.name || '» ' || reminder.days_before::text ||
               ' روز دیگر پایان می‌یابد. پس از پایان ۴۵ روز، گروه و اطلاعات مربوط به آن حذف می‌شود.',
             NOW()
-     FROM groups AS g
+     FROM due_groups AS g
      CROSS JOIN (VALUES (3), (2), (1)) AS reminder(days_before)
-     WHERE g.status <> 'deleted'
-       AND g.expires_at > NOW()
-       AND g.expires_at <= NOW() + INTERVAL '3 days'
-       AND NOW() >= g.expires_at - make_interval(days => reminder.days_before)
+     WHERE NOW() >= g.expires_at - make_interval(days => reminder.days_before)
        AND NOW() < g.expires_at - make_interval(days => reminder.days_before - 1)
      ON CONFLICT (event_key) DO NOTHING
      RETURNING id`
