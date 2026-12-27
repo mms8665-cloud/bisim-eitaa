@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createDatabasePool } from "./database.js";
 import { runMigrations } from "./migrations-runner.js";
-import { processGroupExpiryBatch } from "./group-expiry.js";
+import { processGroupExpiryBatch, createDueGroupExpiryReminders } from "./group-expiry.js";
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -109,6 +109,42 @@ test("PostgreSQL expiry deletes group data but preserves audio identity and pend
     await pool.query("DELETE FROM group_audio_revocation_outbox WHERE group_id = $1", [groupId]).catch(() => {});
     await pool.query("DELETE FROM group_audio_turns WHERE turn_id = $1", [turnId]).catch(() => {});
     await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[ownerId, memberId]]).catch(() => {});
+    await pool.end();
+  }
+});
+
+
+test("PostgreSQL creates only the reminder for the currently active expiry day", {
+  skip: !enabled
+}, async () => {
+  const pool = await createDatabasePool({ databaseUrl: process.env.DATABASE_URL, sslMode: "disable" });
+  const ownerId = "it-reminder-owner-" + crypto.randomUUID();
+  const groupId = crypto.randomUUID();
+
+  try {
+    await runMigrations(pool);
+    await pool.query("INSERT INTO users (eitaa_user_id) VALUES ($1)", [ownerId]);
+    await pool.query(
+      `INSERT INTO groups
+         (id, name, category, visibility, created_by, owner_id, expires_at)
+       VALUES ($1, 'Reminder window integration group', 'factory', 'private', $2, $2,
+               NOW() + INTERVAL '2 days 12 hours')`,
+      [groupId, ownerId]
+    );
+
+    const created = await createDueGroupExpiryReminders(pool);
+    const notices = await pool.query(
+      "SELECT event_key FROM user_notifications WHERE group_id = $1 ORDER BY event_key",
+      [groupId]
+    );
+
+    assert.equal(created, 1);
+    assert.equal(notices.rowCount, 1);
+    assert.ok(notices.rows[0].event_key.endsWith(":day-3"));
+  } finally {
+    await pool.query("DELETE FROM user_notifications WHERE recipient_eitaa_user_id = $1", [ownerId]).catch(() => {});
+    await pool.query("DELETE FROM groups WHERE id = $1", [groupId]).catch(() => {});
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = $1", [ownerId]).catch(() => {});
     await pool.end();
   }
 });
