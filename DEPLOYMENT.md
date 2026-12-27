@@ -48,6 +48,24 @@ The API listens on `0.0.0.0` and uses the configured `PORT`.
 
 Configure the host's health check to use `/health/ready` after the database and migrations are configured. The Docker image's built-in health check uses `/health` only, so it remains a process-liveness check.
 
+## Free-group expiry worker (required)
+
+Every free group expires 45 days after creation. Groups cannot be upgraded in the current free-only release. The owner receives one in-app reminder per day on days 42, 43, and 44. On day 45 the group and its ordinary group data are deleted automatically. The expiry notice is shown inside the mini-app and does not depend on Eitaa write permission.
+
+The expiry worker is a persistent process, not a one-off scheduled task. It polls once per minute and must remain running for the expiry and reminder policy to be enforced. It also requires migration `017_group_expiry_and_notifications.sql` to have been applied. Do not expose the worker as a public service.
+
+For Compose, first apply migrations as described above, then start both the API and worker:
+
+```sh
+docker compose up -d --build api group-expiry-worker
+docker compose ps
+docker compose logs --tail=100 group-expiry-worker
+```
+
+For a hosting platform without Compose, run `npm run group-expiry-worker` as a continuously supervised background process using the same private database environment as the API. Configure automatic restart and monitor its logs. A stopped worker means reminders and deletion will be delayed until it resumes.
+
+At expiry, group-linked reminder notices and group audit details are removed. A generic account-level expiry notice remains. Only the minimal immutable audio-turn identity records and pending LiveKit revocation outbox jobs are retained so remote audio access can still be revoked safely.
+
 ## Scheduled retention cleanup
 
 The API does not start an in-process cleanup timer. Configure the hosting provider's scheduler (or another trusted scheduler) to run `npm run maintenance` periodically as a one-off container task with the same private `DATABASE_URL` and `DATABASE_SSL` settings as the API. The command defaults to a 30-day retention window; optionally set `RETENTION_DAYS` to an integer from 1 through 3650. It removes only old sessions and invitations and intentionally leaves audit history untouched. Do not run it against a different database from the API.
