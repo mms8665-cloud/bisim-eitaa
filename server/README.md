@@ -58,6 +58,17 @@ Group discovery, member-list endpoints, and the pending-request endpoint return 
 
 Invitation tokens are random 256-bit values. The raw token is returned once for copying; only its SHA-256 hash is stored. Creating a replacement invitation invalidates prior unused invitations for the same account and group. After Eitaa signs the launch data, the API forwards a valid signed `start_param` to the client and the UI fills the invitation field without auto-accepting it. This is only the receiving side: the repository does not yet generate an Eitaa launch/deep link, because its exact supported URL format has not been verified.
 
+### Free-group expiry and notifications
+
+Each free group expires 45 days after creation. The current free-only release does not support upgrading groups. The server creates one in-app reminder per day on days 42, 43, and 44 for the current owner. At expiry, the group and ordinary group data are deleted automatically. Eitaa write permission is not required; notices are delivered through the authenticated in-app notification center.
+
+- `GET /api/v1/me/notifications`: lists up to 50 notifications for the authenticated account.
+- `POST /api/v1/me/notifications/:notificationId/read`: marks one of that account's notifications as read. A notification belonging to another account cannot be changed.
+
+Apply migrations with `npm run migrate`, then keep `npm run group-expiry-worker` running under a process supervisor. The worker polls every minute. In Compose, start the `group-expiry-worker` service alongside the API. If it is stopped, reminders and deletion are delayed until it restarts.
+
+When a group expires, group-linked reminders and group audit details are removed. A generic expiry notice remains in the owner's account without the deleted group ID or name. Only immutable audio-turn identity tombstones and pending LiveKit revocation jobs remain for security cleanup.
+
 ### Retention cleanup command
 
 Run `npm run maintenance` as a one-off scheduled task using the same private database environment as the API. It removes expired/revoked sessions and consumed/expired invitations after the retention window (30 days by default). Set `RETENTION_DAYS` to an integer from 1 through 3650 to override the window. Audit log rows are not deleted. The command exits non-zero if the database is unavailable or cleanup fails; it does not start a background timer inside the API.
