@@ -25,7 +25,8 @@ function makePool({ failAt } = {}) {
           owner_id: values[4],
           max_members: values[5],
           status: "active",
-          created_at: "2026-12-17T00:00:00.000Z"
+          created_at: "2026-12-17T00:00:00.000Z",
+          expires_at: "2027-01-31T00:00:00.000Z"
         }] };
       }
       return { rows: [] };
@@ -50,9 +51,12 @@ test("free group capacity is fixed at 20 and cannot be overridden by client inpu
     plan: "subscription_3_month"
   });
   assert.equal(group.maxMembers, 20);
+  assert.equal(group.expiresAt, "2027-01-31T00:00:00.000Z");
   const insert = pool.calls.find((call) => call.sql.startsWith("INSERT INTO groups"));
   assert.ok(insert);
   assert.equal(insert.values[5], 20);
+  assert.ok(insert.sql.includes("expires_at"));
+  assert.ok(insert.sql.includes("NOW() + INTERVAL '45 days'"));
 });
 
 test("group creation updates the existing authenticated user, group and owner membership in one transaction", async () => {
@@ -118,7 +122,8 @@ test("group lookup uses the verified account ID and maps the database row", asyn
         owner_id: "eitaa-123",
         max_members: 20,
         status: "active",
-        created_at: "2026-12-18T00:00:00.000Z"
+        created_at: "2026-12-18T00:00:00.000Z",
+        expires_at: "2027-02-01T00:00:00.000Z"
       }] };
     }
   };
@@ -140,7 +145,8 @@ test("group lookup uses the verified account ID and maps the database row", asyn
     ownerId: "eitaa-123",
     maxMembers: 20,
     status: "active",
-    createdAt: "2026-12-18T00:00:00.000Z"
+    createdAt: "2026-12-18T00:00:00.000Z",
+    expiresAt: "2027-02-01T00:00:00.000Z"
   });
 });
 
