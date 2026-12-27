@@ -406,10 +406,15 @@
     currentGroup = group;
     groupCreated = true;
     existingGroupName.textContent = group.name || "گروه شما";
+    const expiryTimestamp = group.expiresAt ? Date.parse(group.expiresAt) : NaN;
+    const expiryDetails = Number.isFinite(expiryTimestamp)
+      ? ["اعتبار تا: " + new Date(expiryTimestamp).toLocaleDateString("fa-IR")]
+      : [];
     existingGroupDetails.textContent = [
       categories[group.category] || "دسته‌بندی ثبت‌شده",
       visibilities[group.visibility] || "نحوه عضویت ثبت‌شده",
-      "ظرفیت: " + (Number.isSafeInteger(group.maxMembers) ? group.maxMembers : 20) + " عضو"
+      "ظرفیت: " + (Number.isSafeInteger(group.maxMembers) ? group.maxMembers : 20) + " عضو",
+      ...expiryDetails
     ].join(" • ");
     existingGroupId.textContent = group.id || "";
     existingGroupStatus.textContent = "وضعیت: " + (states[group.status] || "نامشخص");
