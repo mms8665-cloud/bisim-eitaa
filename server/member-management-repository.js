@@ -116,6 +116,15 @@ export async function manageGroupMember(pool, input) {
         "UPDATE groups SET owner_id = $2, updated_at = NOW() WHERE id = $1",
         [groupId, targetId]
       );
+      // Any already-created expiry reminders follow the current owner. Reset
+      // read_at so the new owner sees reminders originally delivered to the
+      // previous owner before the transfer.
+      await client.query(
+        `UPDATE user_notifications
+         SET recipient_eitaa_user_id = $2, read_at = NULL
+         WHERE group_id = $1 AND kind = 'group_expiry_reminder'`,
+        [groupId, targetId]
+      );
     } else if (action === "promote_deputy" || action === "demote_deputy") {
       if (!isOwner) throw new MemberManagementError("owner_only_action");
       if (target.status !== "active") throw new MemberManagementError("target_not_active");
