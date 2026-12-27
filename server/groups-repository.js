@@ -36,7 +36,7 @@ export async function findGroupOwnedByUser(pool, authenticatedUser) {
   const user = normalizeUser(authenticatedUser);
   const result = await pool.query(
     `SELECT id, name, category, visibility, created_by, owner_id,
-            max_members, status, created_at
+            max_members, status, created_at, expires_at
      FROM groups
      WHERE owner_id = $1 AND status <> 'deleted'
      LIMIT 1`,
@@ -54,7 +54,8 @@ export async function findGroupOwnedByUser(pool, authenticatedUser) {
     ownerId: row.owner_id,
     maxMembers: row.max_members,
     status: row.status,
-    createdAt: row.created_at
+    createdAt: row.created_at,
+    expiresAt: row.expires_at
   };
 }
 
@@ -142,10 +143,10 @@ export async function createGroupInDatabase(pool, input) {
 
     const inserted = await client.query(
       `INSERT INTO groups
-         (id, name, category, visibility, created_by, owner_id, max_members, status)
-       VALUES ($1, $2, $3, $4, $5, $5, $6, 'active')
+         (id, name, category, visibility, created_by, owner_id, max_members, status, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $5, $6, 'active', NOW() + INTERVAL '45 days')
        RETURNING id, name, category, visibility, created_by, owner_id,
-                 max_members, status, created_at`,
+                 max_members, status, created_at, expires_at`,
       [
         groupId,
         validation.value.name,
@@ -174,7 +175,8 @@ export async function createGroupInDatabase(pool, input) {
       ownerId: row.owner_id,
       maxMembers: row.max_members,
       status: row.status,
-      createdAt: row.created_at
+      createdAt: row.created_at,
+      expiresAt: row.expires_at
     };
   } catch (error) {
     await rollbackQuietly(client);
