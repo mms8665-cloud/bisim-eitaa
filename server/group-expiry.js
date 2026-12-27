@@ -36,6 +36,7 @@ export async function createDueGroupExpiryReminders(pool) {
        AND g.expires_at > NOW()
        AND g.expires_at <= NOW() + INTERVAL '3 days'
        AND NOW() >= g.expires_at - make_interval(days => reminder.days_before)
+       AND NOW() < g.expires_at - make_interval(days => reminder.days_before - 1)
      ON CONFLICT (event_key) DO NOTHING
      RETURNING id`
   );
