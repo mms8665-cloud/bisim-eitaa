@@ -38,11 +38,12 @@ async function rollbackQuietly(client) {
 
 async function lockActiveGroupAndMember(client, groupId, userId) {
   const groupResult = await client.query(
-    "SELECT id, status FROM groups WHERE id = $1 FOR UPDATE", [groupId]
+    "SELECT id, status, (expires_at <= NOW()) AS expired FROM groups WHERE id = $1 FOR UPDATE", [groupId]
   );
   const group = groupResult.rows[0];
   if (!group) throw new GroupAudioTurnError("group_not_found");
   if (group.status !== "active") throw new GroupAudioTurnError("group_not_active");
+  if (group.expired) throw new GroupAudioTurnError("group_expired");
 
   const memberResult = await client.query(
     "SELECT status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2 FOR UPDATE",
