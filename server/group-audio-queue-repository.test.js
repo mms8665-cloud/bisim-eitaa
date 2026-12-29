@@ -95,6 +95,12 @@ test("malformed identifiers fail before database access", async () => {
 test("cancellation is limited to the caller's own queued or offered request", async () => {
   let received;
   const pool = poolFor((sql, values) => {
+    if (sql.startsWith("SELECT id, status")) {
+      return { rows: [{ id: GROUP, status: "active", expired: false }] };
+    }
+    if (sql.startsWith("SELECT status FROM group_memberships")) {
+      return { rows: [{ status: "active" }] };
+    }
     received = { sql, values };
     return { rows: [{ request_id: REQUEST, status: "cancelled" }] };
   });
@@ -103,7 +109,7 @@ test("cancellation is limited to the caller's own queued or offered request", as
   });
   assert.equal(result.cancelled, true);
   assert.deepEqual(received.values, [REQUEST, GROUP, USER.id]);
-  assert.match(received.sql, /status IN \('queued', 'offered'\)/);
+  assert.match(received.sql, /status IN \\('queued', 'offered'\\)/);
 });
 
 
