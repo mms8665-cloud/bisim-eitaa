@@ -9,7 +9,7 @@ function makePool({ group = { id: GROUP_ID, status: "active" }, member = { statu
   const client = {
     async query(sql, values = []) {
       const q = sql.replace(/\\s+/g, " ").trim(); calls.push({ sql: q, values });
-      if (q.startsWith("SELECT id, status FROM groups")) return { rows: group ? [group] : [] };
+      if (q.startsWith("SELECT id, status, (expires_at <= NOW()) AS expired FROM groups")) return { rows: group ? [group] : [] };
       if (q.startsWith("SELECT status FROM group_memberships")) return { rows: member ? [member] : [] };
       if (q.startsWith("INSERT INTO group_audio_floors")) return { rows: busy ? [] : [{
         group_id: GROUP_ID, holder_eitaa_user_id: "speaker", lease_id: values[2], expires_at: "2026-12-21T00:00:12.000Z" }] };
