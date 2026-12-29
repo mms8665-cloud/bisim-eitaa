@@ -473,7 +473,7 @@ const server = http.createServer(async (request, response) => {
         const status = ["invalid_group_id"].includes(code) ? 400 :
           ["request_permission_denied", "member_banned"].includes(code) ? 403 :
           code === "group_not_found" ? 404 :
-          ["group_not_active", "group_not_open_for_requests",
+          ["group_not_active", "group_expired", "group_not_open_for_requests",
             "already_member", "group_full"].includes(code) ? 409 :
           503;
         return sendJson(response, status, { ok: false, error: code });
