@@ -340,3 +340,18 @@ test("expired group blocks member management and leaving before the cleanup work
   assert.ok(expiredLeave.calls.some(call => call.sql === "ROLLBACK"));
   assert.equal(expiredLeave.calls.some(call => call.sql.includes("SET status = 'left'")), false);
 });
+
+
+test("expired groups do not expose banned or removed member rosters", async () => {
+  const expiredPool = {
+    query: async () => ({ rows: [{
+      group_exists: false, group_expired: true, allowed: false, eitaa_user_id: null
+    }] })
+  };
+  await rejectsCode(listBannedGroupMembers(expiredPool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" }
+  }), "group_expired");
+  await rejectsCode(listRemovedGroupMembers(expiredPool, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" }
+  }), "group_expired");
+});
