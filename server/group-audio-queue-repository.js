@@ -41,7 +41,6 @@ async function lockGroupAndMember(client, groupId, actorId) {
   );
   if (!group.rows[0]) throw new GroupAudioQueueError("group_not_found");
   if (group.rows[0].status !== "active") throw new GroupAudioQueueError("group_not_active");
-    if (group.rows[0].expired) throw new GroupAudioQueueError("group_expired");
   if (group.rows[0].expired) throw new GroupAudioQueueError("group_expired");
   const member = await client.query(
     "SELECT status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2 FOR UPDATE",
@@ -115,10 +114,11 @@ export async function offerNextGroupAudioQueueRequest(pool, input) {
   try {
     await client.query("BEGIN");
     const group = await client.query(
-      "SELECT id, status FROM groups WHERE id = $1 FOR UPDATE", [groupId]
+      "SELECT id, status, (expires_at <= NOW()) AS expired FROM groups WHERE id = $1 FOR UPDATE", [groupId]
     );
     if (!group.rows[0]) throw new GroupAudioQueueError("group_not_found");
     if (group.rows[0].status !== "active") throw new GroupAudioQueueError("group_not_active");
+    if (group.rows[0].expired) throw new GroupAudioQueueError("group_expired");
 
     await client.query(
       `UPDATE group_audio_queue_requests
@@ -203,14 +203,14 @@ export async function getGroupAudioQueueRequestStatus(pool, input) {
      JOIN group_memberships m
        ON m.group_id = q.group_id AND m.eitaa_user_id = q.requester_eitaa_user_id
      WHERE q.group_id = $1 AND q.requester_eitaa_user_id = $2
-       AND g.status = 'active' AND m.status = 'active'
+       AND g.status = 'active' AND g.expires_at > NOW() AND m.status = 'active'
      ORDER BY q.queue_position DESC
      LIMIT 1`,
     [groupId, actorId]
   );
   if (!result.rows[0]) {
     const membership = await pool.query(
-      `SELECT g.status AS group_status, m.status AS member_status
+      `SELECT g.status AS group_status, (g.expires_at <= NOW()) AS group_expired, m.status AS member_status
        FROM groups g
        LEFT JOIN group_memberships m
          ON m.group_id = g.id AND m.eitaa_user_id = $2
@@ -221,6 +221,7 @@ export async function getGroupAudioQueueRequestStatus(pool, input) {
     if (membership.rows[0].group_status !== "active") {
       throw new GroupAudioQueueError("group_not_active");
     }
+    if (membership.rows[0].group_expired) throw new GroupAudioQueueError("group_expired");
     if (membership.rows[0].member_status !== "active") {
       throw new GroupAudioQueueError("actor_not_active_member");
     }
@@ -235,7 +236,11 @@ export async function cancelGroupAudioQueueRequest(pool, input) {
   const groupId = uuid(input?.groupId, "invalid_group_id");
   const requestId = uuid(input?.requestId, "invalid_request_id");
   const actorId = userId(input?.authenticatedUser);
-  const result = await pool.query(
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await lockGroupAndMember(client, groupId, actorId);
+    const result = await client.query(
     `UPDATE group_audio_queue_requests
      SET status = 'cancelled', offered_at = NULL, offer_expires_at = NULL, updated_at = NOW()
      WHERE request_id = $1 AND group_id = $2
@@ -244,5 +249,12 @@ export async function cancelGroupAudioQueueRequest(pool, input) {
      RETURNING request_id, status`,
     [requestId, groupId, actorId]
   );
-  return { cancelled: Boolean(result.rows[0]), request: result.rows[0] ?? null };
+    await client.query("COMMIT");
+    return { cancelled: Boolean(result.rows[0]), request: result.rows[0] ?? null };
+  } catch (error) {
+    await rollback(client);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
