@@ -37,7 +37,8 @@ async function rollbackQuietly(client) {
 
 async function lockActiveGroup(client, groupId) {
   const result = await client.query(
-    `SELECT id, name, status, visibility, max_members
+    `SELECT id, name, status, visibility, max_members,
+            (expires_at <= NOW()) AS expired
      FROM groups
      WHERE id = $1
      FOR UPDATE`,
@@ -46,6 +47,7 @@ async function lockActiveGroup(client, groupId) {
   const group = result.rows[0];
   if (!group) throw new MembershipRequestError("group_not_found");
   if (group.status !== "active") throw new MembershipRequestError("group_not_active");
+  if (group.expired) throw new MembershipRequestError("group_expired");
   return group;
 }
 
