@@ -12,7 +12,7 @@ function makePool({ ownerId = "owner", actorId = "owner", actorRole = "owner",
     async query(sql, values = []) {
       const q = sql.replace(/\s+/g, " ").trim();
       calls.push({ sql: q, values });
-      if (q.startsWith("SELECT id, owner_id, status FROM groups")) {
+      if (q.startsWith("SELECT id, owner_id, status, (expires_at <= NOW()) AS expired FROM groups")) {
         return { rows: [{ id: GROUP_ID, owner_id: ownerId, status: groupStatus, expired: groupExpired }] };
       }
       if (q.startsWith("SELECT id FROM groups") && q.includes("owner_id = $1")) {
