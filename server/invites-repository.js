@@ -77,7 +77,7 @@ export async function createGroupInvite(pool, input, options = {}) {
     await client.query("BEGIN");
 
     const groupResult = await client.query(
-      `SELECT id, status
+      `SELECT id, status, (expires_at <= NOW()) AS expired
        FROM groups
        WHERE id = $1
        FOR UPDATE`,
@@ -86,6 +86,7 @@ export async function createGroupInvite(pool, input, options = {}) {
     const group = groupResult.rows[0];
     if (!group) throw new GroupInviteError("group_not_found");
     if (group.status !== "active") throw new GroupInviteError("group_not_active");
+    if (group.expired) throw new GroupInviteError("group_expired");
 
     const actorResult = await client.query(
       `SELECT role, status
@@ -184,7 +185,7 @@ export async function acceptGroupInvite(pool, input, options = {}) {
     await client.query("BEGIN");
 
     const groupResult = await client.query(
-      `SELECT id, name, status, max_members
+      `SELECT id, name, status, max_members, (expires_at <= NOW()) AS expired
        FROM groups
        WHERE id = $1
        FOR UPDATE`,
@@ -194,6 +195,7 @@ export async function acceptGroupInvite(pool, input, options = {}) {
     if (!group || group.status !== "active") {
       throw new GroupInviteError("group_not_active");
     }
+    if (group.expired) throw new GroupInviteError("group_expired");
 
     const inviteResult = await client.query(
       `SELECT id, group_id, invited_eitaa_user_id, expires_at, used_at
