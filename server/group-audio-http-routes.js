@@ -21,7 +21,7 @@ function errorStatus(code) {
   ].includes(code)) return 403;
   if (["group_not_found", "turn_not_found", "queue_request_not_found"].includes(code)) return 404;
   if ([
-    "group_not_active", "floor_busy", "floor_revocation_pending",
+    "group_not_active", "group_expired", "floor_busy", "floor_revocation_pending",
     "idempotency_key_conflict", "turn_not_renewable", "turn_not_activatable",
     "turn_not_active", "turn_not_provisionable", "turn_lease_expired",
     "turn_floor_not_found", "turn_lease_not_active",
