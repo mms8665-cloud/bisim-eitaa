@@ -77,3 +77,20 @@ test("queue handler ignores unrelated routes", async () => {
   });
   assert.equal(result, false);
 });
+
+
+test("maps expired group queue operations to conflict", async () => {
+  for (const [method, suffix, action] of [
+    ["POST", "", "enqueue"],
+    ["GET", "", "status"],
+    ["POST", "/cancel", "cancel"]
+  ]) {
+    const h = harness({
+      method, suffix,
+      service: { [action]: async () => { throw Object.assign(new Error("group_expired"), { code: "group_expired" }); } }
+    });
+    await h.run();
+    assert.equal(h.calls[0].status, 409);
+    assert.equal(h.calls[0].payload.error, "group_expired");
+  }
+});
