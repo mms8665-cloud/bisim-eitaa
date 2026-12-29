@@ -62,12 +62,13 @@ export async function manageGroupMember(pool, input) {
   try {
     await client.query("BEGIN");
     const groupResult = await client.query(
-      "SELECT id, owner_id, status FROM groups WHERE id = $1 FOR UPDATE",
+      "SELECT id, owner_id, status, (expires_at <= NOW()) AS expired FROM groups WHERE id = $1 FOR UPDATE",
       [groupId]
     );
     const group = groupResult.rows[0];
     if (!group) throw new MemberManagementError("group_not_found");
     if (group.status !== "active") throw new MemberManagementError("group_not_active");
+    if (group.expired) throw new MemberManagementError("group_expired");
 
     const actorResult = await client.query(
       `SELECT role, status FROM group_memberships
