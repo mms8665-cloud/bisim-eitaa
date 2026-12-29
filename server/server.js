@@ -304,7 +304,7 @@ const server = http.createServer(async (request, response) => {
         ].includes(code) ? 400 :
           ["invite_permission_denied", "member_banned"].includes(code) ? 403 :
           code === "group_not_found" ? 404 :
-          ["group_not_active", "already_member"].includes(code) ? 409 :
+          ["group_not_active", "group_expired", "already_member"].includes(code) ? 409 :
           code === "database_not_configured" ? 503 : 503;
         return sendJson(response, status, { ok: false, error: code });
       }
@@ -358,7 +358,7 @@ const server = http.createServer(async (request, response) => {
           ["invite_wrong_account", "member_banned"].includes(code) ? 403 :
           code === "invite_not_found" ? 404 :
           ["invite_already_used", "invite_expired", "group_not_active",
-            "already_member", "group_full"].includes(code) ? 409 :
+            "already_member", "group_full", "group_expired"].includes(code) ? 409 :
           code === "database_not_configured" ? 503 : 503;
         return sendJson(response, status, { ok: false, error: code });
       }
@@ -416,7 +416,7 @@ const server = http.createServer(async (request, response) => {
         ].includes(code) ? 400 :
           ["request_permission_denied", "member_banned"].includes(code) ? 403 :
           ["group_not_found", "request_not_found"].includes(code) ? 404 :
-          ["group_not_active", "request_already_decided", "group_full"].includes(code) ? 409 :
+          ["group_not_active", "group_expired", "request_already_decided", "group_full"].includes(code) ? 409 :
           503;
         return sendJson(response, status, { ok: false, error: code });
       }
