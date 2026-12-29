@@ -19,7 +19,7 @@ function createInvitePool(options = {}) {
     async query(sql, values = []) {
       const normalized = sql.replace(/\s+/g, " ").trim();
       calls.push({ sql: normalized, values });
-      if (normalized.startsWith("SELECT id, status FROM groups")) {
+      if (normalized.startsWith("SELECT id, status, (expires_at <= NOW()) AS expired FROM groups")) {
         return { rows: options.group === null ? [] : [options.group || { id: GROUP_ID, status: "active" }] };
       }
       if (normalized.startsWith("SELECT role, status FROM group_memberships")) {
@@ -57,7 +57,7 @@ function acceptInvitePool(options = {}) {
     async query(sql, values = []) {
       const normalized = sql.replace(/\s+/g, " ").trim();
       calls.push({ sql: normalized, values });
-      if (normalized.startsWith("SELECT id, name, status, max_members FROM groups")) {
+      if (normalized.startsWith("SELECT id, name, status, max_members, (expires_at <= NOW()) AS expired FROM groups")) {
         return { rows: options.group === null ? [] : [group] };
       }
       if (normalized.startsWith("SELECT id, group_id, invited_eitaa_user_id")) {
