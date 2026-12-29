@@ -288,6 +288,7 @@ export async function listRemovedGroupMembers(pool, input) {
     `WITH access AS (
        SELECT
          EXISTS (SELECT 1 FROM groups g WHERE g.id = $1 AND g.status = 'active' AND g.expires_at > NOW()) AS group_exists,
+         EXISTS (SELECT 1 FROM groups g WHERE g.id = $1 AND g.status = 'active' AND g.expires_at <= NOW()) AS group_expired,
          EXISTS (
            SELECT 1 FROM groups g JOIN group_memberships actor ON actor.group_id = g.id
            WHERE g.id = $1 AND g.status = 'active' AND actor.eitaa_user_id = $2
@@ -303,6 +304,7 @@ export async function listRemovedGroupMembers(pool, input) {
     [groupId, actorId, MEMBER_LIST_PAGE_SIZE + 1, offset]
   );
   const first = result.rows[0];
+  if (first?.group_expired) throw new MemberManagementError("group_expired");
   if (!first?.group_exists) throw new MemberManagementError("group_not_found");
   if (!first.allowed) throw new MemberManagementError("removed_members_permission_denied");
   const pageRows = result.rows.filter(row => row.eitaa_user_id !== null);
