@@ -162,3 +162,14 @@ test("returns 200 when a start request replays an existing idempotent turn", asy
   assert.equal(h.calls[0].status, 200);
   assert.equal(h.calls[0].payload.turn.replayed, true);
 });
+
+
+test("maps expired group audio operations to conflict", async () => {
+  const h = harness({
+    pathname: `/api/v1/groups/${groupId}/audio/turns/${turnId}/listen`,
+    service: { listen: async () => { throw Object.assign(new Error("group_expired"), { code: "group_expired" }); } }
+  });
+  await h.run();
+  assert.equal(h.calls[0].status, 409);
+  assert.equal(h.calls[0].payload.error, "group_expired");
+});
