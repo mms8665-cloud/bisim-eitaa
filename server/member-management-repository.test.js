@@ -6,14 +6,14 @@ const GROUP_ID = "123e4567-e89b-42d3-a456-426614174000";
 
 function makePool({ ownerId = "owner", actorId = "owner", actorRole = "owner",
   targetId = "member", targetRole = "member", targetStatus = "active",
-  deputyCount = 0, groupStatus = "active", targetOwnedGroup = false } = {}) {
+  deputyCount = 0, groupStatus = "active", groupExpired = false, targetOwnedGroup = false } = {}) {
   const calls = [];
   const client = {
     async query(sql, values = []) {
       const q = sql.replace(/\s+/g, " ").trim();
       calls.push({ sql: q, values });
       if (q.startsWith("SELECT id, owner_id, status FROM groups")) {
-        return { rows: [{ id: GROUP_ID, owner_id: ownerId, status: groupStatus }] };
+        return { rows: [{ id: GROUP_ID, owner_id: ownerId, status: groupStatus, expired: groupExpired }] };
       }
       if (q.startsWith("SELECT id FROM groups") && q.includes("owner_id = $1")) {
         return { rows: targetOwnedGroup ? [{ id: "another-owned-group" }] : [] };
@@ -320,4 +320,23 @@ test("member-list pagination rejects negative, fractional, and excessive offsets
     }
     assert.equal(queried, false);
   }
+});
+
+
+test("expired group blocks member management and leaving before the cleanup worker runs", async () => {
+  const expiredManage = makePool({ groupExpired: true });
+  await rejectsCode(manageGroupMember(expiredManage, {
+    groupId: GROUP_ID, authenticatedUser: { id: "owner" },
+    targetEitaaUserId: "member", action: "remove"
+  }), "group_expired");
+  assert.ok(expiredManage.calls.some(call => call.sql === "ROLLBACK"));
+  assert.equal(expiredManage.calls.some(call => call.sql.includes("UPDATE group_memberships")), false);
+
+  const expiredLeave = makePool({ ownerId: "owner", actorId: "member",
+    actorRole: "member", groupExpired: true });
+  await rejectsCode(leaveGroup(expiredLeave, {
+    groupId: GROUP_ID, authenticatedUser: { id: "member" }
+  }), "group_expired");
+  assert.ok(expiredLeave.calls.some(call => call.sql === "ROLLBACK"));
+  assert.equal(expiredLeave.calls.some(call => call.sql.includes("SET status = 'left'")), false);
 });
