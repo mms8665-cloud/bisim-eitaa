@@ -8,13 +8,13 @@ const TURN_ID = "223e4567-e89b-42d3-a456-426614174000";
 const LEASE_ID = "323e4567-e89b-42d3-a456-426614174000";
 const REQUEST_KEY = "423e4567-e89b-42d3-a456-426614174000";
 
-function makePool({ pending = false, floor = true, turnState = "creating", priorRows = [], speakerParticipantActive = true } = {}) {
+function makePool({ pending = false, floor = true, turnState = "creating", priorRows = [], speakerParticipantActive = true, groupExpired = false } = {}) {
   const calls = [];
   const client = {
     async query(sql, values = []) {
       const normalized = sql.replace(/\s+/g, " ").trim();
       calls.push({ sql: normalized, values });
-      if (normalized.startsWith("SELECT id, status, (expires_at <= NOW()) AS expired FROM groups")) return { rows: [{ id: GROUP_ID, status: "active" }] };
+      if (normalized.startsWith("SELECT id, status, (expires_at <= NOW()) AS expired FROM groups")) return { rows: [{ id: GROUP_ID, status: "active", expired: groupExpired }] };
       if (normalized.startsWith("SELECT status FROM group_memberships")) return { rows: [{ status: "active" }] };
       if (normalized.startsWith("SELECT participant_id FROM group_audio_turn_participants")) return { rows: speakerParticipantActive ? [{ participant_id: "speaker-participant" }] : [] };
       if (normalized.startsWith("SELECT turn.turn_id")) return { rows: floor && speakerParticipantActive ? [{ turn_id: TURN_ID, room_name: "bisim-turn-test" }] : [] };
@@ -197,4 +197,15 @@ test("invalid identifiers are rejected before database access", async () => {
     groupId: "bad", authenticatedUser: { id: "speaker" }
   }), error => error instanceof GroupAudioTurnError && error.code === "invalid_group_id");
   assert.equal(connected, false);
+});
+
+
+test("expired groups reject audio turn creation before any room or participant identity is created", async () => {
+  const pool = makePool({ groupExpired: true });
+  await assert.rejects(createGroupAudioTurn(pool, {
+    groupId: GROUP_ID, idempotencyKey: REQUEST_KEY,
+    authenticatedUser: { id: "speaker" }
+  }), error => error instanceof GroupAudioTurnError && error.code === "group_expired");
+  assert.equal(pool.calls.some(call => call.sql.startsWith("INSERT INTO group_audio_turns")), false);
+  assert.equal(pool.calls.some(call => call.sql.startsWith("INSERT INTO group_audio_floors")), false);
 });
