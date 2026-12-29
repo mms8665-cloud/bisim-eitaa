@@ -69,6 +69,7 @@ export async function manageGroupMember(pool, input) {
     if (!group) throw new MemberManagementError("group_not_found");
     if (group.status !== "active") throw new MemberManagementError("group_not_active");
     if (group.expired) throw new MemberManagementError("group_expired");
+    if (group.expired) throw new MemberManagementError("group_expired");
 
     const actorResult = await client.query(
       `SELECT role, status FROM group_memberships
@@ -220,7 +221,7 @@ export async function leaveGroup(pool, input) {
   try {
     await client.query("BEGIN");
     const groupResult = await client.query(
-      "SELECT id, owner_id, status FROM groups WHERE id = $1 FOR UPDATE",
+      "SELECT id, owner_id, status, (expires_at <= NOW()) AS expired FROM groups WHERE id = $1 FOR UPDATE",
       [groupId]
     );
     const group = groupResult.rows[0];
@@ -286,7 +287,7 @@ export async function listRemovedGroupMembers(pool, input) {
   const result = await pool.query(
     `WITH access AS (
        SELECT
-         EXISTS (SELECT 1 FROM groups g WHERE g.id = $1 AND g.status = 'active') AS group_exists,
+         EXISTS (SELECT 1 FROM groups g WHERE g.id = $1 AND g.status = 'active' AND g.expires_at > NOW()) AS group_exists,
          EXISTS (
            SELECT 1 FROM groups g JOIN group_memberships actor ON actor.group_id = g.id
            WHERE g.id = $1 AND g.status = 'active' AND actor.eitaa_user_id = $2
