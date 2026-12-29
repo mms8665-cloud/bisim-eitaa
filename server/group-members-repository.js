@@ -43,7 +43,7 @@ export async function listActiveGroupMembers(pool, input) {
          ON actor.group_id = g.id
         AND actor.eitaa_user_id = $2
         AND actor.status = 'active'
-       WHERE g.id = $1 AND g.status = 'active'
+       WHERE g.id = $1 AND g.status = 'active' AND g.expires_at > NOW()
      )
      SELECT ag.id AS group_id, ag.name AS group_name,
             ag.max_members, gm.eitaa_user_id, u.first_name,
