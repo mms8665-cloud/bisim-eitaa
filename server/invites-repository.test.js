@@ -257,3 +257,19 @@ test("unknown invitations and malformed tokens are rejected", async () => {
     (error) => error instanceof GroupInviteError && error.code === "invalid_invite_token"
   );
 });
+
+
+test("expired groups reject invitation creation and acceptance before cleanup runs", async () => {
+  const createPool = createInvitePool({ group: { id: GROUP_ID, status: "active", expired: true } });
+  await assert.rejects(createGroupInvite(createPool, {
+    groupId: GROUP_ID, authenticatedUser: OWNER, invitedEitaaUserId: TARGET.id
+  }, { tokenFactory: () => TOKEN }),
+  error => error instanceof GroupInviteError && error.code === "group_expired");
+
+  const acceptPool = acceptInvitePool({ group: {
+    id: GROUP_ID, name: "گروه آزمایشی", status: "active", max_members: 20, expired: true
+  } });
+  await assert.rejects(acceptGroupInvite(acceptPool, {
+    authenticatedUser: TARGET, token: TOKEN
+  }), error => error instanceof GroupInviteError && error.code === "group_expired");
+});
