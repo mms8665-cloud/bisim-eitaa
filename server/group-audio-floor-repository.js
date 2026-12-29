@@ -15,10 +15,11 @@ function normalizeUuid(value, code) {
 }
 async function rollbackQuietly(client) { try { await client.query("ROLLBACK"); } catch {} }
 async function lockActiveGroupAndMember(client, groupId, userId) {
-  const groupResult = await client.query("SELECT id, status FROM groups WHERE id = $1 FOR UPDATE", [groupId]);
+  const groupResult = await client.query("SELECT id, status, (expires_at <= NOW()) AS expired FROM groups WHERE id = $1 FOR UPDATE", [groupId]);
   const group = groupResult.rows[0];
   if (!group) throw new GroupAudioFloorError("group_not_found");
   if (group.status !== "active") throw new GroupAudioFloorError("group_not_active");
+  if (group.expired) throw new GroupAudioFloorError("group_expired");
   const memberResult = await client.query(
     `SELECT status FROM group_memberships WHERE group_id = $1 AND eitaa_user_id = $2 FOR UPDATE`,
     [groupId, userId]
