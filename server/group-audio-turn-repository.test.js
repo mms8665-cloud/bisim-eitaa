@@ -14,7 +14,7 @@ function makePool({ pending = false, floor = true, turnState = "creating", prior
     async query(sql, values = []) {
       const normalized = sql.replace(/\s+/g, " ").trim();
       calls.push({ sql: normalized, values });
-      if (normalized.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP_ID, status: "active" }] };
+      if (normalized.startsWith("SELECT id, status, (expires_at <= NOW()) AS expired FROM groups")) return { rows: [{ id: GROUP_ID, status: "active" }] };
       if (normalized.startsWith("SELECT status FROM group_memberships")) return { rows: [{ status: "active" }] };
       if (normalized.startsWith("SELECT participant_id FROM group_audio_turn_participants")) return { rows: speakerParticipantActive ? [{ participant_id: "speaker-participant" }] : [] };
       if (normalized.startsWith("SELECT turn.turn_id")) return { rows: floor && speakerParticipantActive ? [{ turn_id: TURN_ID, room_name: "bisim-turn-test" }] : [] };
