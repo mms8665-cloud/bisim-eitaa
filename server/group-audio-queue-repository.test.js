@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   enqueueGroupAudioQueueRequest, offerNextGroupAudioQueueRequest,
-  cancelGroupAudioQueueRequest,
+  getGroupAudioQueueRequestStatus, cancelGroupAudioQueueRequest,
   GroupAudioQueueError, GROUP_AUDIO_QUEUE_OFFER_SECONDS
 } from "./group-audio-queue-repository.js";
 
@@ -23,8 +23,8 @@ function poolFor(handler) {
   return { calls, connect: async () => client, query: async (sql, values = []) => handler(sql.replace(/\s+/g, " ").trim(), values) };
 }
 
-const activeGroup = (sql) => sql.startsWith("SELECT id, status FROM groups")
-  ? { rows: [{ id: GROUP, status: "active" }] }
+const activeGroup = (sql) => sql.startsWith("SELECT id, status")
+  ? { rows: [{ id: GROUP, status: "active", expired: false }] }
   : sql.startsWith("SELECT status FROM group_memberships")
     ? { rows: [{ status: "active" }] }
     : { rows: [], rowCount: 0 };
@@ -53,7 +53,7 @@ test("enqueue is authenticated, FIFO-backed and returns an existing active reque
 
 test("offer waits until no open turn or pending revocation and offers FIFO head for two seconds", async () => {
   const pool = poolFor((sql, values) => {
-    if (sql.startsWith("SELECT id, status FROM groups")) return { rows: [{ id: GROUP, status: "active" }] };
+    if (sql.startsWith("SELECT id, status")) return { rows: [{ id: GROUP, status: "active", expired: false }] };
     if (sql.startsWith("UPDATE group_audio_queue_requests") && sql.includes("offer_expires_at = NOW()")) {
       return { rows: [{ request_id: REQUEST, status: "offered", queue_position: "1" }] };
     }
@@ -104,4 +104,36 @@ test("cancellation is limited to the caller's own queued or offered request", as
   assert.equal(result.cancelled, true);
   assert.deepEqual(received.values, [REQUEST, GROUP, USER.id]);
   assert.match(received.sql, /status IN \('queued', 'offered'\)/);
+});
+
+
+test("expired groups reject enqueue and queue advancement even when the expiry worker is not running", async () => {
+  const expiredPool = poolFor(sql => sql.startsWith("SELECT id, status")
+    ? { rows: [{ id: GROUP, status: "active", expired: true }] }
+    : { rows: [], rowCount: 0 });
+  await assert.rejects(enqueueGroupAudioQueueRequest(expiredPool, {
+    groupId: GROUP, authenticatedUser: USER
+  }), error => error instanceof GroupAudioQueueError && error.code === "group_expired");
+  await assert.rejects(offerNextGroupAudioQueueRequest(expiredPool, {
+    groupId: GROUP
+  }), error => error instanceof GroupAudioQueueError && error.code === "group_expired");
+  assert.equal(expiredPool.calls.some(call => call.sql.startsWith("UPDATE group_audio_queue_requests")), false);
+});
+
+test("expired groups reject queue cancellation and hide queue status", async () => {
+  const expiredPool = poolFor(sql => {
+    if (sql.startsWith("SELECT id, status")) return { rows: [{ id: GROUP, status: "active", expired: true }] };
+    return { rows: [], rowCount: 0 };
+  });
+  await assert.rejects(cancelGroupAudioQueueRequest(expiredPool, {
+    groupId: GROUP, requestId: REQUEST, authenticatedUser: USER
+  }), error => error instanceof GroupAudioQueueError && error.code === "group_expired");
+  const statusPool = {
+    query: async sql => sql.includes("FROM group_audio_queue_requests q")
+      ? { rows: [] }
+      : { rows: [{ group_status: "active", group_expired: true, member_status: "active" }] }
+  };
+  await assert.rejects(getGroupAudioQueueRequestStatus(statusPool, {
+    groupId: GROUP, authenticatedUser: USER
+  }), error => error instanceof GroupAudioQueueError && error.code === "group_expired");
 });
