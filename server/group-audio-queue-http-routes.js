@@ -7,7 +7,7 @@ function errorStatus(code) {
   if (code === "actor_not_active_member" || code === "queue_offer_not_for_actor") return 403;
   if (code === "group_not_found") return 404;
   if ([
-    "group_not_active", "floor_busy", "floor_revocation_pending",
+    "group_not_active", "group_expired", "floor_busy", "floor_revocation_pending",
     "queue_offer_not_active", "queue_offer_expired"
   ].includes(code)) return 409;
   return 503;
