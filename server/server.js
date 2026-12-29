@@ -506,7 +506,7 @@ const server = http.createServer(async (request, response) => {
           code === "owner_must_transfer_first" ? 403 :
           code === "actor_not_active_member" ? 403 :
           code === "group_not_found" ? 404 :
-          code === "group_not_active" ? 409 : 503;
+          ["group_not_active", "group_expired"].includes(code) ? 409 : 503;
         return sendJson(response, status, { ok: false, error: code });
       }
       return sendJson(response, 503, { ok: false, error: "group_leave_failed" });
@@ -536,6 +536,7 @@ const server = http.createServer(async (request, response) => {
       if (error instanceof MemberManagementError) {
         const status = ["invalid_group_id", "invalid_member_list_pagination"].includes(error.code) ? 400 :
           error.code === "group_not_found" ? 404 :
+          error.code === "group_expired" ? 409 :
           error.code === "removed_members_permission_denied" ? 403 : 503;
         return sendJson(response, status, { ok: false, error: error.code });
       }
@@ -566,6 +567,7 @@ const server = http.createServer(async (request, response) => {
       if (error instanceof MemberManagementError) {
         const status = ["invalid_group_id", "invalid_member_list_pagination"].includes(error.code) ? 400 :
           error.code === "group_not_found" ? 404 :
+          error.code === "group_expired" ? 409 :
           error.code === "banned_members_permission_denied" ? 403 : 503;
         return sendJson(response, status, { ok: false, error: error.code });
       }
@@ -624,7 +626,7 @@ const server = http.createServer(async (request, response) => {
           ].includes(code) ? 403 :
           ["group_not_found", "target_not_found"].includes(code) ? 404 :
           [
-            "group_not_active", "target_not_active", "target_not_banned",
+            "group_not_active", "group_expired", "target_not_active", "target_not_banned",
             "target_not_ordinary_member", "target_not_deputy",
             "owner_transfer_requires_active_deputy", "deputy_limit_reached",
             "target_already_owns_free_group"
