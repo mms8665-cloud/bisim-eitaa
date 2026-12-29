@@ -109,7 +109,7 @@ test("cancellation is limited to the caller's own queued or offered request", as
   });
   assert.equal(result.cancelled, true);
   assert.deepEqual(received.values, [REQUEST, GROUP, USER.id]);
-  assert.match(received.sql, /status IN \\('queued', 'offered'\\)/);
+  assert.match(received.sql, /status IN \('queued', 'offered'\)/);
 });
 
 
