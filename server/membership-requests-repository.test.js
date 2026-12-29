@@ -322,3 +322,25 @@ test("expired groups reject new membership requests before cleanup runs", async 
   assert.ok(pool.calls.some(call => call.sql === "ROLLBACK"));
   assert.equal(pool.calls.some(call => call.sql.startsWith("INSERT INTO group_membership_requests")), false);
 });
+
+
+test("expired groups reject request listing and decisions as well as creation", async () => {
+  const expiredGroup = {
+    id: GROUP_ID, name: "گروه منقضی", status: "active",
+    visibility: "approval", max_members: 20, expired: true
+  };
+  const listing = makePool({ group: expiredGroup });
+  await assert.rejects(listPendingMembershipRequests(listing, {
+    groupId: GROUP_ID, authenticatedUser: OWNER
+  }), error => error instanceof MembershipRequestError && error.code === "group_expired");
+  assert.ok(listing.calls.some(call => call.sql === "ROLLBACK"));
+  assert.equal(listing.calls.some(call => call.sql.startsWith("SELECT r.id, r.eitaa_user_id")), false);
+
+  const decision = makePool({ group: expiredGroup });
+  await assert.rejects(decideMembershipRequest(decision, {
+    groupId: GROUP_ID, requestId: REQUEST_ID,
+    authenticatedUser: OWNER, decision: "approve"
+  }), error => error instanceof MembershipRequestError && error.code === "group_expired");
+  assert.ok(decision.calls.some(call => call.sql === "ROLLBACK"));
+  assert.equal(decision.calls.some(call => call.sql.startsWith("UPDATE group_membership_requests")), false);
+});
