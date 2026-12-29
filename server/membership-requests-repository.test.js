@@ -19,7 +19,7 @@ function makePool(options = {}) {
       const normalized = sql.replace(/\s+/g, " ").trim();
       calls.push({ sql: normalized, values });
 
-      if (normalized.startsWith("SELECT id, name, status, visibility, max_members FROM groups")) {
+      if (normalized.startsWith("SELECT id, name, status, visibility, max_members, (expires_at <= NOW()) AS expired FROM groups")) {
         return { rows: options.group === null ? [] : [options.group || {
           id: GROUP_ID,
           name: "گروه آزمایشی",
