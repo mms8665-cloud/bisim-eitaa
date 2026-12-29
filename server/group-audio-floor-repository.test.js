@@ -71,3 +71,16 @@ test("malformed identifiers are rejected before connecting", async () => {
   await rejectsCode(releaseGroupAudioFloor(pool, { groupId: GROUP_ID, authenticatedUser: { id: "speaker" }, leaseId: "bad" }), "invalid_lease_id");
   assert.equal(connected, false);
 });
+
+
+test("expired groups reject new and renewed PTT floor leases", async () => {
+  const expired = makePool({ group: { id: GROUP_ID, status: "active", expired: true } });
+  await rejectsCode(claimGroupAudioFloor(expired, {
+    groupId: GROUP_ID, authenticatedUser: { id: "speaker" }
+  }), "group_expired");
+  await rejectsCode(renewGroupAudioFloor(expired, {
+    groupId: GROUP_ID, authenticatedUser: { id: "speaker" }, leaseId: LEASE_ID
+  }), "group_expired");
+  assert.equal(expired.calls.some(call => call.sql.startsWith("INSERT INTO group_audio_floors")), false);
+  assert.equal(expired.calls.some(call => call.sql.startsWith("UPDATE group_audio_floors")), false);
+});
