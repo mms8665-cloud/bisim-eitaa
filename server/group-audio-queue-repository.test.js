@@ -101,7 +101,7 @@ test("cancellation is limited to the caller's own queued or offered request", as
     if (sql.startsWith("SELECT status FROM group_memberships")) {
       return { rows: [{ status: "active" }] };
     }
-    received = { sql, values };
+    if (sql.startsWith("UPDATE group_audio_queue_requests")) received = { sql, values };
     return { rows: [{ request_id: REQUEST, status: "cancelled" }] };
   });
   const result = await cancelGroupAudioQueueRequest(pool, {
@@ -135,6 +135,7 @@ test("expired groups reject queue cancellation and hide queue status", async () 
     groupId: GROUP, requestId: REQUEST, authenticatedUser: USER
   }), error => error instanceof GroupAudioQueueError && error.code === "group_expired");
   const statusPool = {
+    connect: async () => ({ query: async () => ({ rows: [] }), release() {} }),
     query: async sql => sql.includes("FROM group_audio_queue_requests q")
       ? { rows: [] }
       : { rows: [{ group_status: "active", group_expired: true, member_status: "active" }] }
