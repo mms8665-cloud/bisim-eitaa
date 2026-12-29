@@ -309,3 +309,16 @@ test("group and request IDs are validated before database access", async () => {
   );
   assert.equal(connected, false);
 });
+
+
+test("expired groups reject new membership requests before cleanup runs", async () => {
+  const pool = makePool({ group: {
+    id: GROUP_ID, name: "گروه منقضی", status: "active",
+    visibility: "approval", max_members: 20, expired: true
+  } });
+  await assert.rejects(createMembershipRequest(pool, {
+    groupId: GROUP_ID, authenticatedUser: MEMBER
+  }), error => error instanceof MembershipRequestError && error.code === "group_expired");
+  assert.ok(pool.calls.some(call => call.sql === "ROLLBACK"));
+  assert.equal(pool.calls.some(call => call.sql.startsWith("INSERT INTO group_membership_requests")), false);
+});
