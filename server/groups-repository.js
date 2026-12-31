@@ -80,6 +80,7 @@ export async function listDiscoverableGroups(pool, { query = "", limit = GROUP_D
      FROM groups g
      LEFT JOIN group_memberships m ON m.group_id = g.id
      WHERE g.visibility = 'public' AND g.status = 'active'
+       AND g.expires_at > NOW()
        AND ($1 = '' OR g.name ILIKE $2)
      GROUP BY g.id
      ORDER BY g.created_at DESC, g.id
