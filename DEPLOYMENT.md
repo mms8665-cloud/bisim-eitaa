@@ -115,3 +115,9 @@ docker compose --profile audio stop audio-worker
 ```
 
 The API audio routes remain unmounted and `realtimeAudio` remains `not_implemented`. Compose configuration does not deploy LiveKit, create TLS/UDP/TURN networking, or enable audio.
+
+## LiveKit revocation adapter status (2026-12-31)
+
+The current adapter now calls LiveKit `removeParticipant(room, identity)` and then lists the room participants to verify that the exact identity is absent. An already-absent participant is treated as an idempotent success only after the read-back confirms absence. A failed removal with the participant still present remains retryable in the durable outbox.
+
+This confirms disconnection at the time of read-back; it does **not** prove prevention of reconnection. LiveKit's official documentation explicitly says a removed participant can rejoin. The additional access-token revocation behavior is documented for LiveKit Cloud and must not be assumed for self-hosted LiveKit. Keep the audio worker opt-in, keep audio routes unmounted, and keep `realtimeAudio: not_implemented` until a real integration test proves the exact deployed server's old-token reconnect/isolation behavior. No production LiveKit host is configured.
