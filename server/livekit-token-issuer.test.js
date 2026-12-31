@@ -141,6 +141,7 @@ test("authorization query locks exact live records and checks durable revocation
   assert.match(select.sql, /p\.state = 'active'/);
   assert.match(select.sql, /t\.state = 'active'/);
   assert.match(select.sql, /g\.status = 'active'/);
+  assert.match(select.sql, /g\.expires_at > NOW\(\)/);
   assert.match(select.sql, /m\.status = 'active'/);
   assert.match(select.sql, /pending\.state <> 'completed'/);
   assert.match(select.sql, /FOR UPDATE OF g, m, t, f, p/);
