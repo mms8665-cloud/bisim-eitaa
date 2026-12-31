@@ -228,3 +228,96 @@ test("PostgreSQL revocation worker claims jobs safely and retries unconfirmed re
     await pool.end();
   }
 });
+
+
+test("PostgreSQL account deletion preserves LiveKit revocations for owned and joined groups", { skip: !enabled }, async () => {
+  const pool = await createDatabasePool({ databaseUrl: process.env.DATABASE_URL, sslMode: "disable" });
+  const accountId = newUserId();
+  const otherOwnerId = newUserId();
+  const ownedGroupId = crypto.randomUUID();
+  const joinedGroupId = crypto.randomUUID();
+  const leases = [];
+  async function addActiveTurn(groupId, floor, label) {
+    const turnId = crypto.randomUUID();
+    const roomName = `bisim-turn-${crypto.randomUUID()}`;
+    const participantIdentity = `bisim-${crypto.randomUUID()}`;
+    await pool.query(
+      `INSERT INTO group_audio_turns
+        (turn_id, group_id, lease_id, room_name, participant_identity, state, activated_at)
+       VALUES ($1, $2, $3, $4, $5, 'active', NOW())`,
+      [turnId, groupId, floor.leaseId, roomName, participantIdentity]
+    );
+    await pool.query(
+      `UPDATE group_audio_floors
+       SET livekit_participant_identity = $2, livekit_room_name = $3, turn_id = $4
+       WHERE group_id = $1`,
+      [groupId, participantIdentity, roomName, turnId]
+    );
+    leases.push({ leaseId: floor.leaseId, groupId, roomName, participantIdentity, label });
+  }
+
+  try {
+    await runMigrations(pool);
+    await pool.query(
+      "INSERT INTO users (eitaa_user_id, first_name) VALUES ($1, 'Deleting account'), ($2, 'Other owner')",
+      [accountId, otherOwnerId]
+    );
+    await pool.query(
+      `INSERT INTO groups (id, name, category, visibility, created_by, owner_id, max_members, status)
+       VALUES ($1, 'Owned account-deletion group', 'factory', 'private', $2, $2, 20, 'active'),
+              ($3, 'Joined account-deletion group', 'factory', 'private', $4, $4, 20, 'active')`,
+      [ownedGroupId, accountId, joinedGroupId, otherOwnerId]
+    );
+    await pool.query(
+      `INSERT INTO group_memberships (group_id, eitaa_user_id, role, status)
+       VALUES ($1, $2, 'owner', 'active'),
+              ($3, $4, 'owner', 'active'),
+              ($3, $2, 'member', 'active')`,
+      [ownedGroupId, accountId, joinedGroupId, otherOwnerId]
+    );
+
+    const ownedFloor = await claimGroupAudioFloor(pool, {
+      groupId: ownedGroupId, authenticatedUser: { id: accountId }
+    });
+    await addActiveTurn(ownedGroupId, ownedFloor, "owned");
+    const joinedFloor = await claimGroupAudioFloor(pool, {
+      groupId: joinedGroupId, authenticatedUser: { id: accountId }
+    });
+    await addActiveTurn(joinedGroupId, joinedFloor, "joined");
+
+    const { deleteAccountAndOwnedGroups } = await import("./account-deletion-repository.js");
+    assert.deepEqual(
+      await deleteAccountAndOwnedGroups(pool, { id: accountId }),
+      { deleted: true }
+    );
+
+    const account = await pool.query("SELECT 1 FROM users WHERE eitaa_user_id = $1", [accountId]);
+    assert.equal(account.rowCount, 0);
+    const groups = await pool.query(
+      "SELECT id FROM groups WHERE id = ANY($1::uuid[])",
+      [[ownedGroupId, joinedGroupId]]
+    );
+    assert.deepEqual(groups.rows.map(row => row.id).sort(), [joinedGroupId].sort(),
+      "only the account-owned group should be deleted");
+    for (const lease of leases) {
+      const job = await pool.query(
+        `SELECT state, group_id, participant_identity, livekit_room_name
+         FROM group_audio_revocation_outbox WHERE lease_id = $1`,
+        [lease.leaseId]
+      );
+      assert.equal(job.rowCount, 1, `${lease.label} group deletion must enqueue a revocation`);
+      assert.equal(job.rows[0].state, "pending");
+      assert.equal(job.rows[0].group_id, lease.groupId);
+      assert.equal(job.rows[0].participant_identity, lease.participantIdentity);
+      assert.equal(job.rows[0].livekit_room_name, lease.roomName);
+    }
+  } finally {
+    await pool.query(
+      "DELETE FROM group_audio_revocation_outbox WHERE group_id = ANY($1::uuid[])",
+      [[ownedGroupId, joinedGroupId]]
+    ).catch(() => {});
+    await pool.query("DELETE FROM groups WHERE id = ANY($1::uuid[])", [[ownedGroupId, joinedGroupId]]).catch(() => {});
+    await pool.query("DELETE FROM users WHERE eitaa_user_id = ANY($1::text[])", [[accountId, otherOwnerId]]).catch(() => {});
+    await pool.end();
+  }
+});
