@@ -2,75 +2,73 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createLiveKitRevocationAdapter } from "./livekit-revocation-adapter.js";
 
-function verifiedParticipant(overrides = {}) {
-  return {
-    permission: { canPublish: false, canPublishData: false, canSubscribe: true },
-    isPublisher: false,
-    tracks: [],
-    ...overrides
-  };
-}
-
-test("adapter revokes publish permissions, preserves subscription, and reads back server state", async () => {
+test("adapter removes the exact participant and confirms it is absent", async () => {
   const calls = [];
   const roomService = {
-    async updateParticipant(room, identity, options) {
-      calls.push(["update", room, identity, options]);
+    async removeParticipant(room, identity) {
+      calls.push(["remove", room, identity]);
     },
-    async getParticipant(room, identity) {
-      calls.push(["get", room, identity]);
-      return verifiedParticipant();
+    async listParticipants(room) {
+      calls.push(["list", room]);
+      return [{ identity: "another-participant" }];
     }
   };
   const revoke = createLiveKitRevocationAdapter({ roomService });
   const result = await revoke({ roomName: "group-uuid", participantIdentity: "opaque-uuid" });
 
-  assert.deepEqual(result, { confirmed: true });
+  assert.deepEqual(result, { confirmed: true, disconnected: true });
   assert.deepEqual(calls, [
-    ["update", "group-uuid", "opaque-uuid", {
-      permission: { canPublish: false, canPublishData: false, canSubscribe: true }
-    }],
-    ["get", "group-uuid", "opaque-uuid"]
+    ["remove", "group-uuid", "opaque-uuid"],
+    ["list", "group-uuid"]
   ]);
 });
 
-test("adapter refuses confirmation if publish permission remains enabled", async () => {
+test("adapter treats an already-absent participant as an idempotent success", async () => {
   const roomService = {
-    async updateParticipant() {},
-    async getParticipant() {
-      return verifiedParticipant({ permission: { canPublish: true, canPublishData: false, canSubscribe: true } });
+    async removeParticipant() {
+      throw Object.assign(new Error("participant does not exist"), { code: "not_found" });
+    },
+    async listParticipants() { return []; }
+  };
+  const revoke = createLiveKitRevocationAdapter({ roomService });
+  assert.deepEqual(
+    await revoke({ roomName: "group-uuid", participantIdentity: "opaque-uuid" }),
+    { confirmed: true, disconnected: true }
+  );
+});
+
+test("adapter refuses confirmation while the exact participant remains connected", async () => {
+  const roomService = {
+    async removeParticipant() {},
+    async listParticipants() {
+      return [{ identity: "opaque-uuid" }];
     }
   };
   const revoke = createLiveKitRevocationAdapter({ roomService });
   await assert.rejects(
     revoke({ roomName: "group-uuid", participantIdentity: "opaque-uuid" }),
-    /livekit_revocation_not_verified/
+    error => error.code === "livekit_revocation_not_verified"
   );
 });
 
-test("adapter refuses confirmation if subscription is lost, a publisher or a published track remains", async () => {
-  for (const participant of [
-    verifiedParticipant({ permission: { canPublish: false, canPublishData: false, canSubscribe: false } }),
-    verifiedParticipant({ isPublisher: true }),
-    verifiedParticipant({ tracks: [{ sid: "track-1" }] }),
-    verifiedParticipant({ permission: { canPublish: false, canSubscribe: true } })
-  ]) {
-    const roomService = {
-      async updateParticipant() {},
-      async getParticipant() { return participant; }
-    };
-    const revoke = createLiveKitRevocationAdapter({ roomService });
-    await assert.rejects(
-      revoke({ roomName: "group-uuid", participantIdentity: "opaque-uuid" }),
-      /livekit_revocation_not_verified/
-    );
-  }
+test("adapter propagates removal failure if read-back still finds the participant", async () => {
+  const roomService = {
+    async removeParticipant() {
+      throw Object.assign(new Error("temporary failure"), { code: "unavailable" });
+    },
+    async listParticipants() { return [{ identity: "opaque-uuid" }]; }
+  };
+  const revoke = createLiveKitRevocationAdapter({ roomService });
+  await assert.rejects(
+    revoke({ roomName: "group-uuid", participantIdentity: "opaque-uuid" }),
+    error => error.code === "unavailable"
+  );
 });
 
-test("adapter propagates LiveKit API failures so the outbox job remains retryable", async () => {
+test("adapter refuses confirmation when participant read-back fails", async () => {
   const roomService = {
-    async updateParticipant() { throw Object.assign(new Error("temporary failure"), { code: "unavailable" }); },
-    async getParticipant() { throw new Error("must not be called"); }
+    async removeParticipant() {},
+    async listParticipants() { throw Object.assign(new Error("read failed"), { code: "unavailable" }); }
   };
   const revoke = createLiveKitRevocationAdapter({ roomService });
   await assert.rejects(
@@ -102,8 +100,8 @@ test("adapter validates explicit server configuration and applies request timeou
     clientFactory: (...args) => {
       factoryArgs = args;
       return {
-        async updateParticipant() {},
-        async getParticipant() { return verifiedParticipant(); }
+        async removeParticipant() {},
+        async listParticipants() { return []; }
       };
     }
   });
