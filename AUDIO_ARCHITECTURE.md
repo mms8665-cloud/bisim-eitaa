@@ -389,3 +389,9 @@ A standalone entry point now exists at `server/run-audio-revocation-worker.js`. 
 - Run from the server directory with `npm run audio-worker`, or override a container's command with `node run-audio-revocation-worker.js`. Keep it as a distinct service/container from `node server.js`, with automatic restart on failure and external log/alert monitoring.
 
 This adds a deployable process entry point, not a running production worker. No host, environment secrets, process supervisor, health monitor, or real LiveKit server has been configured. The adapter's confirmation is a connected-participant permission read-back; it does not prove that a stale self-hosted token cannot reconnect. Keep audio routes unmounted and `realtimeAudio: not_implemented` until the exact server's old-token isolation test passes.
+
+## Current revocation adapter correction (2026-12-31)
+
+The earlier adapter description above that refers to changing publish permissions/read-back is superseded by the current implementation. `server/livekit-revocation-adapter.js` now calls `removeParticipant(room, identity)` to force-disconnect the exact participant, then calls `listParticipants(room)` and confirms that identity is absent. If removal reports an error because the participant may already have left, absence must still be confirmed by the room listing before the outbox job can complete. If the participant remains or read-back fails, the job remains retryable.
+
+Important limitation: LiveKit documents that a participant can rejoin after `removeParticipant`. LiveKit Cloud documents additional access-token revocation; this must not be presumed on self-hosted LiveKit. Thus this adapter verifies disconnection now, not permanent token invalidation. The real self-hosted old-token reconnect/isolation test is still outstanding. The worker remains opt-in, the audio HTTP handlers remain unmounted, and the API must continue to report `realtimeAudio: not_implemented`.
