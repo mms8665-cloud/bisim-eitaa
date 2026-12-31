@@ -202,6 +202,7 @@ test("public group discovery queries active public groups and exposes no member 
   const page = await listDiscoverableGroups(pool, { query: "عمومی", limit: 10 });
   assert.ok(calls[0].sql.includes("g.visibility = 'public'"));
   assert.ok(calls[0].sql.includes("g.status = 'active'"));
+  assert.ok(calls[0].sql.includes("g.expires_at > NOW()"));
   assert.ok(calls[0].sql.includes("ORDER BY g.created_at DESC, g.id"));
   assert.ok(calls[0].sql.includes("LIMIT $3 OFFSET $4"));
   assert.deepEqual(calls[0].values, ["عمومی", "%عمومی%", 11, 0]);
