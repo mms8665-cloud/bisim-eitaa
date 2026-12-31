@@ -95,6 +95,7 @@ export function createLiveKitTokenIssuer({
            AND p.state = 'active'
            AND t.state = 'active'
            AND g.status = 'active'
+           AND g.expires_at > NOW()
            AND m.status = 'active'
            AND f.expires_at > NOW()
            AND t.created_at + ($4::integer * INTERVAL '1 second') > NOW()
