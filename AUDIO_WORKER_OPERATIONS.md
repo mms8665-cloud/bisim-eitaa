@@ -16,3 +16,7 @@ The heartbeat is an application log signal, not a health endpoint or proof that 
 The runner isolates failures in monitoring callbacks so a logging/metrics integration cannot terminate revocation processing. The final shutdown summary remains available when SIGINT/SIGTERM is handled.
 
 No production worker is currently running. Configure external log collection and database backlog alerts only after the host, PostgreSQL, and LiveKit deployment are provisioned and tested.
+
+## What a completed revocation means
+
+The current adapter uses LiveKit `removeParticipant` and verifies absence with `listParticipants`. A completed outbox job therefore means the exact participant was disconnected and absent at the time of verification. It does not mean a self-hosted LiveKit access token has been permanently revoked. LiveKit's documentation says a removed participant may rejoin; its additional token-revocation behavior is documented for LiveKit Cloud, not as a general self-hosted guarantee. Do not treat a successful worker heartbeat or completed outbox row as proof of reconnect prevention. Keep voice disabled until the selected server's real reconnect/isolation behavior is tested.
