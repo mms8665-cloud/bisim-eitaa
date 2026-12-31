@@ -7,21 +7,19 @@ function requiredString(value, code) {
   return value.trim();
 }
 
-function isVerifiedNonPublisher(participant) {
-  return participant?.permission?.canPublish === false
-    && participant?.permission?.canPublishData === false
-    && participant?.permission?.canSubscribe === true
-    && participant?.isPublisher === false
-    && Array.isArray(participant.tracks)
-    && participant.tracks.length === 0;
+function revocationNotVerified() {
+  const error = new Error("livekit_revocation_not_verified");
+  error.code = "livekit_revocation_not_verified";
+  return error;
 }
 
 /**
- * Creates the LiveKit adapter used by the durable revocation worker.
+ * Force-disconnects the exact participant and verifies that it is absent.
  *
- * This verifies the connected participant's current server-side state only.
- * Self-hosted token refresh/reconnect behavior still requires an integration
- * test against the exact LiveKit server release before production use.
+ * This is stronger than muting publication, but it is not token revocation on
+ * self-hosted LiveKit: a participant may reconnect with an otherwise-valid
+ * token. LiveKit Cloud documents additional token revocation behavior; do not
+ * assume that behavior on a self-hosted server.
  */
 export function createLiveKitRevocationAdapter({
   roomService,
@@ -55,28 +53,29 @@ export function createLiveKitRevocationAdapter({
     });
   }
 
-  if (typeof client?.updateParticipant !== "function" || typeof client?.getParticipant !== "function")
+  if (typeof client?.removeParticipant !== "function" || typeof client?.listParticipants !== "function")
     throw new Error("livekit_room_service_invalid");
 
   return async ({ roomName, participantIdentity }) => {
     const room = requiredString(roomName, "livekit_room_required");
     const identity = requiredString(participantIdentity, "livekit_participant_identity_required");
 
-    await client.updateParticipant(room, identity, {
-      permission: {
-        canPublish: false,
-        canPublishData: false,
-        canSubscribe: true
-      }
-    });
-
-    const observed = await client.getParticipant(room, identity);
-    if (!isVerifiedNonPublisher(observed)) {
-      const error = new Error("livekit_revocation_not_verified");
-      error.code = "livekit_revocation_not_verified";
-      throw error;
+    let removalError;
+    try {
+      await client.removeParticipant(room, identity);
+    } catch (error) {
+      // A participant may have disconnected before this job was processed.
+      // Read-back decides whether the desired state has nevertheless been met.
+      removalError = error;
     }
 
-    return { confirmed: true };
+    const participants = await client.listParticipants(room);
+    if (!Array.isArray(participants)) throw revocationNotVerified();
+    if (participants.some(participant => participant?.identity === identity)) {
+      if (removalError) throw removalError;
+      throw revocationNotVerified();
+    }
+
+    return { confirmed: true, disconnected: true };
   };
 }
